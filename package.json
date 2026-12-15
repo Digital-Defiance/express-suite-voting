@@ -1,0 +1,77 @@
+{
+  "name": "@digitaldefiance/express-suite-voting",
+  "version": "1.0.0",
+  "description": "Paillier homomorphic voting for Express Suite: polls, tallying, threshold decryption, audit logs and isolated Paillier keys. Backend-neutral core with ECIES and post-quantum key adapters.",
+  "keywords": [
+    "voting",
+    "paillier",
+    "homomorphic-encryption",
+    "threshold",
+    "election",
+    "express-suite",
+    "brightchain"
+  ],
+  "author": "Digital Defiance",
+  "license": "MIT",
+  "homepage": "https://github.com/Digital-Defiance/express-suite/tree/main/packages/digitaldefiance-express-suite-voting#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Digital-Defiance/express-suite.git",
+    "directory": "packages/digitaldefiance-express-suite-voting"
+  },
+  "bugs": {
+    "url": "https://github.com/Digital-Defiance/express-suite/issues"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.19"
+  },
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@express-suite/source": "./src/index.ts",
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js",
+      "default": "./src/index.js"
+    },
+    "./node": {
+      "@express-suite/source": "./src/node/index.ts",
+      "types": "./src/node/index.d.ts",
+      "import": "./src/node/index.js",
+      "default": "./src/node/index.js"
+    },
+    "./ecies": {
+      "@express-suite/source": "./src/ecies.ts",
+      "types": "./src/ecies.d.ts",
+      "import": "./src/ecies.js",
+      "default": "./src/ecies.js"
+    },
+    "./pq": {
+      "@express-suite/source": "./src/pq.ts",
+      "types": "./src/pq.d.ts",
+      "import": "./src/pq.js",
+      "default": "./src/pq.js"
+    }
+  },
+  "files": [
+    "src",
+    "docs",
+    "!**/*.tsbuildinfo",
+    "!**/*.spec.*",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@noble/curves": "^1.9.0",
+    "@noble/hashes": "^1.8.0",
+    "paillier-bigint": "^3.4.1"
+  },
+  "type": "module",
+  "module": "./src/index.js"
+}

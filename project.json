@@ -1,0 +1,81 @@
+{
+  "name": "@digitaldefiance/express-suite-voting",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/digitaldefiance-express-suite-voting/src",
+  "projectType": "library",
+  "tags": [
+    "type:lib",
+    "scope:crypto"
+  ],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": [
+        "{workspaceRoot}/dist/packages/digitaldefiance-express-suite-voting"
+      ],
+      "options": {
+        "outputPath": "dist/packages/digitaldefiance-express-suite-voting",
+        "tsConfig": "packages/digitaldefiance-express-suite-voting/tsconfig.lib.json",
+        "packageJson": "packages/digitaldefiance-express-suite-voting/package.json",
+        "main": "packages/digitaldefiance-express-suite-voting/src/index.ts",
+        "assets": [
+          {
+            "input": "packages/digitaldefiance-express-suite-voting",
+            "glob": "README.md",
+            "output": "."
+          },
+          {
+            "input": "packages/digitaldefiance-express-suite-voting",
+            "glob": "CHANGELOG.md",
+            "output": "."
+          },
+          {
+            "input": "packages/digitaldefiance-express-suite-voting",
+            "glob": "LICENSE",
+            "output": "."
+          },
+          {
+            "input": "packages/digitaldefiance-express-suite-voting",
+            "glob": "docs/**/*.md",
+            "output": "."
+          }
+        ]
+      },
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": [
+        "{projectRoot}/test-output/jest/coverage"
+      ],
+      "options": {
+        "jestConfig": "packages/digitaldefiance-express-suite-voting/jest.config.ts"
+      },
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": [
+          "packages/digitaldefiance-express-suite-voting/src/**/*.ts"
+        ]
+      }
+    },
+    "test-browser": {
+      "executor": "@nx/jest:jest",
+      "outputs": [
+        "{projectRoot}/test-output/jest/coverage-browser"
+      ],
+      "options": {
+        "jestConfig": "packages/digitaldefiance-express-suite-voting/jest.browser.config.ts"
+      },
+      "dependsOn": [
+        "^build"
+      ]
+    }
+  }
+}
