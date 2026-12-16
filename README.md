@@ -10,6 +10,13 @@ npm install @digitaldefiance/express-suite-voting
 
 ESM only. Node.js 20.19+ and current browsers.
 
+**CommonJS consumers must use `import()`, not `require()`.** Node's `require(esm)` refuses any
+ES module graph that contains a top-level await, and paillier-bigint's Node ESM build reaches
+one (in bigint-crypto-utils). `require('@digitaldefiance/express-suite-voting')` and its
+subpaths therefore throw `ERR_REQUIRE_ASYNC_MODULE`. Load the package with
+`await import('@digitaldefiance/express-suite-voting/ecies')` (or the entry you need), as
+ecies-lib and node-ecies-lib 6.0.1 do. ES modules and bundlers can use a static `import`.
+
 ## Entry points
 
 | Import | Contents |
