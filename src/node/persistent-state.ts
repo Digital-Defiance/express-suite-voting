@@ -3,6 +3,7 @@
  * Extends the core BatchVoteProcessor with Buffer support
  */
 import { JurisdictionLevel } from '../lib/enumerations/index.js';
+import { BallotSuiteId } from '../lib/suites/ballot-suite-id.js';
 import type { IVotingVoter, PlatformID } from '../lib/interfaces/platform.js';
 import { BatchVoteProcessor as BaseBatchVoteProcessor } from '../lib/persistent-state.js';
 import type {
@@ -37,7 +38,7 @@ export class BatchVoteProcessor<
    * Add a vote to the current batch
    * Returns true if batch is full and should be processed
    */
-  override addVote(voter: IVotingVoter<TID>, vote: EncryptedVote<TID>): boolean {
+  override addVote(voter: IVotingVoter<TID>, vote: EncryptedVote): boolean {
     return super.addVote(voter, vote);
   }
 
@@ -47,9 +48,9 @@ export class BatchVoteProcessor<
    */
   override async processBatch(
     votesOrProcessor:
-      | Array<{ voter: IVotingVoter<TID>; vote: EncryptedVote<TID> }>
+      | Array<{ voter: IVotingVoter<TID>; vote: EncryptedVote }>
       | ((
-          batch: Array<{ voter: IVotingVoter<TID>; vote: EncryptedVote<TID> }>,
+          batch: Array<{ voter: IVotingVoter<TID>; vote: EncryptedVote }>,
         ) => Promise<void>),
   ): Promise<void> {
     // If it's an array of votes, process them directly
@@ -61,7 +62,7 @@ export class BatchVoteProcessor<
         for (const { voter, vote } of votes) {
           await this.voteLogger.appendVote(
             voter.id,
-            vote.encrypted,
+            vote,
             Date.now(),
           );
         }
@@ -83,15 +84,15 @@ export class BatchVoteProcessor<
       // Convert the untyped batch to typed batch
       const typedBatch: Array<{
         voter: IVotingVoter<TID>;
-        vote: EncryptedVote<TID>;
-      }> = batch as Array<{ voter: IVotingVoter<TID>; vote: EncryptedVote<TID> }>;
+        vote: EncryptedVote;
+      }> = batch as Array<{ voter: IVotingVoter<TID>; vote: EncryptedVote }>;
 
       // Log votes if logger is available
       if (this.voteLogger) {
         for (const { voter, vote } of typedBatch) {
           await this.voteLogger.appendVote(
             voter.id,
-            vote.encrypted,
+            vote,
             Date.now(),
           );
         }
@@ -122,7 +123,8 @@ export class BatchVoteProcessor<
         jurisdictionId: Buffer.from([1]) as TID, // Required property
         level: JurisdictionLevel.Precinct, // Use enum value instead of number
         voterCount: this.totalVotes,
-        encryptedTallies: [], // Required property
+        ballotSuite: BallotSuiteId.Paillier,
+        tally: { sums: [], ballots: 0 },
         timestamp: Date.now(), // Required property
         jurisdiction: {
           id: Buffer.from([1]) as TID,

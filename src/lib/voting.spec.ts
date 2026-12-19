@@ -9,6 +9,8 @@ import { IVotingIdProvider } from './interfaces/platform.js';
 import { VoteEncoder } from './encoder.js';
 import { PollFactory } from './factory.js';
 import { PollTallier } from './tallier.js';
+import type { IPollKey } from './suites/ballot-suite.js';
+import { paillierPollKey, paillierSuite } from './suites/paillier-suite.js';
 import {
   VotingMethod,
   VotingSecurityValidator,
@@ -65,10 +67,14 @@ describe('Voting System - Comprehensive Tests', () => {
   let encoder: VoteEncoder;
   let tallier: PollTallier;
   let sharedKeyPair: KeyPair;
+  let pollKeys: KeyPair;
+  let pollKey: IPollKey<unknown>;
 
   beforeAll(() => {
     // Generate keys ONCE - major performance improvement
     sharedKeyPair = generateRandomKeysSync(512); // Use 512-bit for faster tests
+    pollKeys = sharedKeyPair;
+    pollKey = paillierPollKey(pollKeys.publicKey);
   });
 
   beforeEach(() => {
@@ -76,11 +82,11 @@ describe('Voting System - Comprehensive Tests', () => {
     voters = Array.from({ length: 10 }, (_, i) =>
       createMockMember(i + 1, sharedKeyPair),
     );
-    encoder = new VoteEncoder(authority.votingPublicKey);
+    encoder = new VoteEncoder(pollKey);
     tallier = new PollTallier(
       authority,
-      authority.votingPrivateKey,
-      authority.votingPublicKey,
+      pollKeys.privateKey,
+      pollKeys.publicKey,
     );
   });
 
@@ -127,7 +133,7 @@ describe('Voting System - Comprehensive Tests', () => {
     test('should elect candidate with most votes', () => {
       const poll = PollFactory.createPlurality(
         ['Alice', 'Bob', 'Charlie'],
-        authority,
+        authority, { pollKey: pollKey }
       );
 
       // Alice: 5, Bob: 3, Charlie: 2
@@ -151,7 +157,7 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should handle ties', () => {
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       poll.vote(voters[0], encoder.encodePlurality(0, 2));
       poll.vote(voters[1], encoder.encodePlurality(1, 2));
@@ -166,7 +172,7 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should prevent double voting', () => {
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       poll.vote(voters[0], encoder.encodePlurality(0, 2));
 
@@ -176,7 +182,7 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should prevent voting after close', () => {
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
       poll.close();
 
       expect(() => {
@@ -189,7 +195,7 @@ describe('Voting System - Comprehensive Tests', () => {
     test('should allow multiple approvals', () => {
       const poll = PollFactory.createApproval(
         ['Red', 'Green', 'Blue'],
-        authority,
+        authority, { pollKey: pollKey }
       );
 
       poll.vote(voters[0], encoder.encodeApproval([0, 2], 3)); // Red, Blue
@@ -211,7 +217,7 @@ describe('Voting System - Comprehensive Tests', () => {
       const poll = PollFactory.createWeighted(
         ['Proposal A', 'Proposal B'],
         authority,
-        1000n,
+        1000n, { pollKey: pollKey }
       );
 
       poll.vote(voters[0], encoder.encodeWeighted(0, 500n, 2)); // Whale
@@ -227,17 +233,17 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should reject weight exceeding maximum', () => {
-      const poll = PollFactory.createWeighted(['A', 'B'], authority, 100n);
+      const poll = PollFactory.createWeighted(['A', 'B'], authority, 100n, { pollKey: pollKey });
 
       expect(() => {
-        poll.vote(voters[0], encoder.encodeWeighted(0, 101n, 2));
+        poll.vote(voters[0], new VoteEncoder(pollKey, { maxWeight: poll.maxWeight }).encodeWeighted(0, 101n, 2));
       }).toThrow('Weight exceeds maximum');
     });
   });
 
   describe('Borda Count', () => {
     test('should award points by ranking', () => {
-      const poll = PollFactory.createBorda(['A', 'B', 'C'], authority);
+      const poll = PollFactory.createBorda(['A', 'B', 'C'], authority, { pollKey: pollKey });
 
       // Voter 1: A > B > C (A=3, B=2, C=1)
       poll.vote(voters[0], encoder.encodeBorda([0, 1, 2], 3));
@@ -260,7 +266,7 @@ describe('Voting System - Comprehensive Tests', () => {
     test('should eliminate candidates until majority', () => {
       const poll = PollFactory.createRankedChoice(
         ['A', 'B', 'C', 'D'],
-        authority,
+        authority, { pollKey: pollKey }
       );
 
       // 4 voters: A > B > C
@@ -288,7 +294,7 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should handle immediate majority', () => {
-      const poll = PollFactory.createRankedChoice(['A', 'B'], authority);
+      const poll = PollFactory.createRankedChoice(['A', 'B'], authority, { pollKey: pollKey });
 
       // 6 voters for A, 4 for B
       for (let i = 0; i < 6; i++) {
@@ -308,7 +314,7 @@ describe('Voting System - Comprehensive Tests', () => {
     test('should handle first-round majority with 4 candidates (showcase scenario)', () => {
       const poll = PollFactory.createRankedChoice(
         ['Progressive', 'Conservative', 'Libertarian', 'Green'],
-        authority,
+        authority, { pollKey: pollKey }
       );
 
       // 5 voters choose Progressive first (majority of 7)
@@ -342,7 +348,7 @@ describe('Voting System - Comprehensive Tests', () => {
       const poll = PollFactory.create(
         ['A', 'B', 'C'],
         VotingMethod.TwoRound,
-        authority,
+        authority, { pollKey: pollKey }
       );
 
       // A: 4, B: 3, C: 3
@@ -369,16 +375,18 @@ describe('Voting System - Comprehensive Tests', () => {
       const poll = PollFactory.create(
         ['A', 'B', 'C'],
         VotingMethod.STAR,
-        authority,
+        authority, { pollKey: pollKey }
       );
 
       // Score voting followed by automatic runoff
       for (let i = 0; i < 10; i++) {
         const scores = [5n, 3n, 1n]; // A=5, B=3, C=1
-        const encrypted = scores.map((s) =>
-          authority.votingPublicKey.encrypt(s),
+        const ballot = paillierSuite.encrypt(
+          pollKeys.publicKey,
+          poll.encodingPlan,
+          scores,
         );
-        poll.vote(voters[i], { encrypted });
+        poll.vote(voters[i], ballot);
       }
 
       poll.close();
@@ -394,7 +402,7 @@ describe('Voting System - Comprehensive Tests', () => {
       const poll = PollFactory.create(
         ['A', 'B', 'C', 'D'],
         VotingMethod.STV,
-        authority,
+        authority, { pollKey: pollKey }
       );
 
       for (let i = 0; i < 10; i++) {
@@ -414,7 +422,7 @@ describe('Voting System - Comprehensive Tests', () => {
 
   describe('Receipt Verification', () => {
     test('should generate valid receipts', () => {
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       const receipt = poll.vote(voters[0], encoder.encodePlurality(0, 2));
 
@@ -425,7 +433,7 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should verify valid receipts', () => {
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       const receipt = poll.vote(voters[0], encoder.encodePlurality(0, 2));
       const isValid = poll.verifyReceipt(voters[0], receipt);
@@ -434,7 +442,7 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should reject receipts from non-voters', () => {
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       const receipt = poll.vote(voters[0], encoder.encodePlurality(0, 2));
       const isValid = poll.verifyReceipt(voters[1], receipt);
@@ -445,7 +453,7 @@ describe('Voting System - Comprehensive Tests', () => {
 
   describe('Edge Cases', () => {
     test('should handle single voter', () => {
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       poll.vote(voters[0], encoder.encodePlurality(0, 2));
       poll.close();
@@ -456,7 +464,7 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should handle all voters choosing same option', () => {
-      const poll = PollFactory.createPlurality(['A', 'B', 'C'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B', 'C'], authority, { pollKey: pollKey });
 
       for (let i = 0; i < 10; i++) {
         poll.vote(voters[i], encoder.encodePlurality(1, 3));
@@ -472,7 +480,7 @@ describe('Voting System - Comprehensive Tests', () => {
     });
 
     test('should handle minimum choices (2)', () => {
-      const poll = PollFactory.createPlurality(['Yes', 'No'], authority);
+      const poll = PollFactory.createPlurality(['Yes', 'No'], authority, { pollKey: pollKey });
 
       poll.vote(voters[0], encoder.encodePlurality(0, 2));
       poll.close();
@@ -483,34 +491,35 @@ describe('Voting System - Comprehensive Tests', () => {
 
     test('should reject poll with < 2 choices', () => {
       expect(() => {
-        PollFactory.createPlurality(['Only One'], authority);
+        PollFactory.createPlurality(['Only One'], authority, { pollKey: pollKey });
       }).toThrow('at least 2 choices');
     });
   });
 
   describe('Cryptographic Properties', () => {
     test('votes should remain encrypted until tally', () => {
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       poll.vote(voters[0], encoder.encodePlurality(0, 2));
 
       const encryptedVotes = poll.getEncryptedVotes();
       expect(encryptedVotes.size).toBe(1);
 
-      // Encrypted votes should be bigints (ciphertext)
+      // Encrypted votes are Paillier ciphertext records
       const vote = Array.from(encryptedVotes.values())[0];
-      expect(typeof vote[0]).toBe('bigint');
+      expect(vote.ciphertexts[0]).toBeInstanceOf(Uint8Array);
+      expect(Object.keys(vote).sort()).toEqual(['ballotSuite', 'ciphertexts']);
     });
 
     test('should produce different ciphertexts for same vote', () => {
-      PollFactory.createPlurality(['A', 'B'], authority);
-      PollFactory.createPlurality(['A', 'B'], authority);
+      PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
+      PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       const vote1 = encoder.encodePlurality(0, 2);
       const vote2 = encoder.encodePlurality(0, 2);
 
       // Same plaintext, different ciphertext (probabilistic encryption)
-      expect(vote1.encrypted[0]).not.toBe(vote2.encrypted[0]);
+      expect(vote1.ciphertexts[0]).not.toEqual(vote2.ciphertexts[0]);
     });
   });
 });

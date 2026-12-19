@@ -7,6 +7,11 @@ import { IVotingIdProvider } from './interfaces/platform.js';
 import { BulletinBoard } from './interfaces/bulletin-board.js';
 import { BulletinBoardEntry } from './interfaces/bulletin-board-entry.js';
 import { TallyProof } from './interfaces/tally-proof.js';
+import type { EncryptedVote } from './interfaces/encrypted-vote.js';
+import {
+  copyBallotRecord as copyRecord,
+  encodeBallotRecord,
+} from './suites/record-encoding.js';
 
 /**
  * Append-only public bulletin board with cryptographic verification
@@ -40,9 +45,10 @@ export class PublicBulletinBoard<
 
   publishVote(
     pollId: TID,
-    encryptedVote: bigint[],
+    vote: EncryptedVote,
     voterIdHash: Uint8Array,
   ): BulletinBoardEntry<TID> {
+    const encryptedVote = copyRecord(vote);
     const timestamp = this.getMicrosecondTimestamp();
     const merkleRoot = this.computeMerkleRootInternal([...this.entries]);
 
@@ -77,7 +83,7 @@ export class PublicBulletinBoard<
     pollId: TID,
     tallies: bigint[],
     choices: string[],
-    encryptedVotes: bigint[][],
+    encryptedVotes: readonly EncryptedVote[],
   ): TallyProof<TID> {
     const pollIdBytes = this.idProvider.toBytes(pollId);
     const timestamp = this.getMicrosecondTimestamp();
@@ -225,27 +231,23 @@ export class PublicBulletinBoard<
     return hashes[0];
   }
 
-  private hashEncryptedVotes(votes: bigint[][]): Uint8Array {
-    const parts: Uint8Array[] = [];
+  private hashEncryptedVotes(votes: readonly EncryptedVote[]): Uint8Array {
+    const parts: Uint8Array[] = [this.encodeNumber(votes.length)];
     for (const vote of votes) {
-      for (const value of vote) {
-        parts.push(this.encodeBigInt(value));
-      }
+      parts.push(encodeBallotRecord(vote));
     }
     return this.sha256(this.concat(parts));
   }
 
   private generateDecryptionProof(
-    encryptedVotes: bigint[][],
+    encryptedVotes: readonly EncryptedVote[],
     tallies: bigint[],
   ): Uint8Array {
     // Simplified proof: hash of encrypted votes + tallies
     // In production, use ZK-SNARK or similar
-    const parts: Uint8Array[] = [];
+    const parts: Uint8Array[] = [this.encodeNumber(encryptedVotes.length)];
     for (const vote of encryptedVotes) {
-      for (const value of vote) {
-        parts.push(this.encodeBigInt(value));
-      }
+      parts.push(encodeBallotRecord(vote));
     }
     for (const tally of tallies) {
       parts.push(this.encodeBigInt(tally));
@@ -257,7 +259,7 @@ export class PublicBulletinBoard<
     sequence: number;
     timestamp: number;
     pollId: TID;
-    encryptedVote: bigint[];
+    encryptedVote: EncryptedVote;
     voterIdHash: Uint8Array;
     merkleRoot: Uint8Array;
   }): Uint8Array {
@@ -269,9 +271,7 @@ export class PublicBulletinBoard<
       data.merkleRoot,
     ];
 
-    for (const value of data.encryptedVote) {
-      parts.push(this.encodeBigInt(value));
-    }
+    parts.push(encodeBallotRecord(data.encryptedVote));
 
     return this.concat(parts);
   }
@@ -309,14 +309,11 @@ export class PublicBulletinBoard<
       this.encodeNumber(entry.timestamp),
       this.encodeNumber(pollIdBytes.length),
       pollIdBytes,
-      this.encodeNumber(entry.encryptedVote.length),
     ];
-
-    for (const value of entry.encryptedVote) {
-      parts.push(this.encodeBigInt(value));
-    }
-
+    const record = encodeBallotRecord(entry.encryptedVote);
     parts.push(
+      this.encodeNumber(record.length),
+      record,
       this.encodeNumber(entry.voterIdHash.length),
       entry.voterIdHash,
       this.encodeNumber(entry.merkleRoot.length),

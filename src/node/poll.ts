@@ -8,7 +8,6 @@ import { KeyPair as PaillierKeyPair } from 'paillier-bigint';
 
 import { VOTING } from '../lib/interfaces/voting-consts.js';
 import type { PlatformID } from '../lib/interfaces/platform.js';
-import type { VotingService } from './voting.service.js';
 
 /**
  * Structural contract for the ECIES-style crypto service that VotingPoll uses
@@ -22,15 +21,6 @@ export interface IVotingPollCrypto {
   decryptWithLengthAndHeader(privateKey: Buffer, encrypted: Buffer): Buffer;
 }
 
-/**
- * Extra capability needed by {@link VotingPoll.newPollWithKeys}: creating a
- * fresh EC key pair.
- */
-export interface IVotingPollKeySource<TMnemonic = unknown>
-  extends IVotingPollCrypto {
-  generateNewMnemonic(): TMnemonic;
-  mnemonicToSimpleKeyPair(mnemonic: TMnemonic): ECKeyPairBuffer;
-}
 
 /**
  * The part of a member that VotingPoll needs: an ID and an ID provider that
@@ -485,34 +475,4 @@ export class VotingPoll<TID extends PlatformID = Buffer> {
     );
   }
 
-  public static async newPollWithKeys<
-    TID extends PlatformID = Buffer,
-    TMnemonic = unknown,
-  >(
-    eciesService: IVotingPollKeySource<TMnemonic>,
-    votingService: VotingService,
-    choices: string[],
-  ): Promise<{
-    poll: VotingPoll<TID>;
-    paillierKeyPair: PaillierKeyPair;
-    ecKeyPair: ECKeyPairBuffer;
-  }> {
-    const mnemonic = eciesService.generateNewMnemonic();
-    const keyPair = eciesService.mnemonicToSimpleKeyPair(mnemonic);
-    const ecKeyPair: ECKeyPairBuffer = {
-      privateKey: keyPair.privateKey,
-      publicKey: keyPair.publicKey,
-    };
-    const paillierKeyPair = await votingService.deriveVotingKeysFromECDH(
-      ecKeyPair.privateKey,
-      ecKeyPair.publicKey,
-    );
-    const poll = VotingPoll.newPoll<TID>(
-      eciesService,
-      choices,
-      paillierKeyPair,
-      ecKeyPair,
-    );
-    return { poll, paillierKeyPair, ecKeyPair };
-  }
 }

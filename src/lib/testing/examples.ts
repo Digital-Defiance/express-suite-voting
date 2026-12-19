@@ -9,6 +9,8 @@ import {
   PollFactory,
   VoteEncoder,
   PollTallier,
+  generatePaillierPollKeys,
+  paillierPollKey,
 } from '../index.js';
 
 /**
@@ -17,11 +19,14 @@ import {
 async function examplePlurality<TID extends PlatformID>() {
   // Create authority (poll creator)
   const authority = createMemberWithVotingKeys<TID>();
+  // Each poll gets its own random Paillier key (never a member key)
+  const pollKeys = await generatePaillierPollKeys();
+  const pollKey = paillierPollKey(pollKeys.publicKey);
 
   // Create poll
   const poll = PollFactory.createPlurality<TID>(
     ['Alice', 'Bob', 'Charlie'],
-    authority.member,
+    authority.member, { pollKey: pollKey }
   );
 
   // Create voters
@@ -30,7 +35,7 @@ async function examplePlurality<TID extends PlatformID>() {
   const voter3 = createMemberWithVotingKeys<TID>();
 
   // Cast votes
-  const encoder = new VoteEncoder<TID>(authority.member.votingPublicKey!);
+  const encoder = new VoteEncoder(pollKey);
 
   poll.vote(voter1.member, encoder.encodePlurality(0, 3)); // Alice
   poll.vote(voter2.member, encoder.encodePlurality(0, 3)); // Alice
@@ -40,8 +45,8 @@ async function examplePlurality<TID extends PlatformID>() {
   poll.close();
   const tallier = new PollTallier(
     authority.member,
-    authority.member.votingPrivateKey!,
-    authority.member.votingPublicKey!,
+    pollKeys.privateKey,
+    pollKeys.publicKey,
   );
   const results = tallier.tally(poll);
 
@@ -54,13 +59,16 @@ async function examplePlurality<TID extends PlatformID>() {
  */
 async function exampleRankedChoice<TID extends PlatformID>() {
   const authority = createMemberWithVotingKeys<TID>();
+  // Each poll gets its own random Paillier key (never a member key)
+  const pollKeys = await generatePaillierPollKeys();
+  const pollKey = paillierPollKey(pollKeys.publicKey);
 
   const poll = PollFactory.createRankedChoice<TID>(
     ['Alice', 'Bob', 'Charlie', 'Diana'],
-    authority.member,
+    authority.member, { pollKey: pollKey }
   );
 
-  const encoder = new VoteEncoder<TID>(authority.member.votingPublicKey!);
+  const encoder = new VoteEncoder(pollKey);
 
   // Voter 1: Alice > Bob > Charlie
   const voter1 = await createMemberWithVotingKeys<TID>();
@@ -81,8 +89,8 @@ async function exampleRankedChoice<TID extends PlatformID>() {
   poll.close();
   const tallier = new PollTallier(
     authority.member,
-    authority.member.votingPrivateKey!,
-    authority.member.votingPublicKey!,
+    pollKeys.privateKey,
+    pollKeys.publicKey,
   );
   const results = tallier.tally(poll);
 
@@ -96,14 +104,18 @@ async function exampleRankedChoice<TID extends PlatformID>() {
  */
 async function exampleWeighted<TID extends PlatformID = Uint8Array>() {
   const authority = await createMemberWithVotingKeys<TID>();
+  // Each poll gets its own random Paillier key (never a member key)
+  const pollKeys = await generatePaillierPollKeys();
+  const pollKey = paillierPollKey(pollKeys.publicKey);
 
   const poll = PollFactory.createWeighted<TID>(
     ['Proposal A', 'Proposal B'],
     authority.member,
     1000n, // Max weight
+    { pollKey },
   );
 
-  const encoder = new VoteEncoder<TID>(authority.member.votingPublicKey!);
+  const encoder = new VoteEncoder(pollKey);
 
   // Large stakeholder
   const whale = await createMemberWithVotingKeys<TID>();
@@ -120,8 +132,8 @@ async function exampleWeighted<TID extends PlatformID = Uint8Array>() {
   poll.close();
   const tallier = new PollTallier<TID>(
     authority.member,
-    authority.member.votingPrivateKey!,
-    authority.member.votingPublicKey!,
+    pollKeys.privateKey,
+    pollKeys.publicKey,
   );
   const results = tallier.tally(poll);
 
@@ -133,13 +145,16 @@ async function exampleWeighted<TID extends PlatformID = Uint8Array>() {
  */
 async function exampleBorda<TID extends PlatformID = Uint8Array>() {
   const authority = await createMemberWithVotingKeys<TID>();
+  // Each poll gets its own random Paillier key (never a member key)
+  const pollKeys = await generatePaillierPollKeys();
+  const pollKey = paillierPollKey(pollKeys.publicKey);
 
   const poll = PollFactory.createBorda<TID>(
     ['Option A', 'Option B', 'Option C'],
-    authority.member,
+    authority.member, { pollKey: pollKey }
   );
 
-  const encoder = new VoteEncoder<TID>(authority.member.votingPublicKey!);
+  const encoder = new VoteEncoder(pollKey);
 
   // Each voter ranks all options
   const voter1 = await createMemberWithVotingKeys<TID>();
@@ -154,8 +169,8 @@ async function exampleBorda<TID extends PlatformID = Uint8Array>() {
   poll.close();
   const tallier = new PollTallier<TID>(
     authority.member,
-    authority.member.votingPrivateKey!,
-    authority.member.votingPublicKey!,
+    pollKeys.privateKey,
+    pollKeys.publicKey,
   );
   const results = tallier.tally(poll);
 
@@ -168,13 +183,16 @@ async function exampleBorda<TID extends PlatformID = Uint8Array>() {
  */
 async function exampleApproval<TID extends PlatformID = Uint8Array>() {
   const authority = await createMemberWithVotingKeys<TID>();
+  // Each poll gets its own random Paillier key (never a member key)
+  const pollKeys = await generatePaillierPollKeys();
+  const pollKey = paillierPollKey(pollKeys.publicKey);
 
   const poll = PollFactory.createApproval<TID>(
     ['Red', 'Green', 'Blue', 'Yellow'],
-    authority.member,
+    authority.member, { pollKey: pollKey }
   );
 
-  const encoder = new VoteEncoder<TID>(authority.member.votingPublicKey!);
+  const encoder = new VoteEncoder(pollKey);
 
   // Voter 1 approves Red and Blue
   const voter1 = await createMemberWithVotingKeys<TID>();
@@ -191,8 +209,8 @@ async function exampleApproval<TID extends PlatformID = Uint8Array>() {
   poll.close();
   const tallier = new PollTallier<TID>(
     authority.member,
-    authority.member.votingPrivateKey!,
-    authority.member.votingPublicKey!,
+    pollKeys.privateKey,
+    pollKeys.publicKey,
   );
   const results = tallier.tally(poll);
 
@@ -205,13 +223,16 @@ async function exampleApproval<TID extends PlatformID = Uint8Array>() {
  */
 async function exampleReceipts<TID extends PlatformID>() {
   const authority = await createMemberWithVotingKeys<TID>();
+  // Each poll gets its own random Paillier key (never a member key)
+  const pollKeys = await generatePaillierPollKeys();
+  const pollKey = paillierPollKey(pollKeys.publicKey);
   const poll = PollFactory.createPlurality<TID>(
     ['Yes', 'No'],
-    authority.member,
+    authority.member, { pollKey: pollKey }
   );
 
   const voter = await createMemberWithVotingKeys<TID>();
-  const encoder = new VoteEncoder<TID>(authority.member.votingPublicKey!);
+  const encoder = new VoteEncoder(pollKey);
 
   // Cast vote and get receipt
   const receipt = poll.vote(voter.member, encoder.encodePlurality(0, 2));

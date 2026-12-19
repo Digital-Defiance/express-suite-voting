@@ -4,6 +4,24 @@
  */
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { TestMember } from './testing/test-member.js';
+import type { EncryptedVote } from './interfaces/encrypted-vote.js';
+import { BallotSuiteId } from './suites/ballot-suite-id.js';
+// The board treats records as opaque bytes: each bigint becomes a 32-byte
+// big-endian ciphertext entry of a Paillier-suite record.
+function rec(xs: readonly bigint[]): EncryptedVote {
+  return {
+    ballotSuite: BallotSuiteId.Paillier,
+    ciphertexts: xs.map((x) => {
+      const out = new Uint8Array(32);
+      let v = x;
+      for (let i = 31; i >= 0; i--) {
+        out[i] = Number(v & 0xffn);
+        v >>= 8n;
+      }
+      return out;
+    }),
+  };
+}
 import {
   PublicBulletinBoard,
   type BulletinBoardEntry,
@@ -21,7 +39,7 @@ describe('PublicBulletinBoard', () => {
   describe('Vote Publication', () => {
     it('should publish encrypted vote to bulletin board', () => {
       const pollId = new Uint8Array([1, 2, 3]);
-      const encryptedVote = [123n, 456n, 789n];
+      const encryptedVote = rec([123n, 456n, 789n]);
       const voterIdHash = new Uint8Array([4, 5, 6]);
 
       const entry = board.publishVote(pollId, encryptedVote, voterIdHash);
@@ -37,7 +55,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should assign sequential sequence numbers', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const entry1 = board.publishVote(pollId, vote, hash);
@@ -51,7 +69,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should include microsecond-precision timestamps', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const before = Date.now() * 1000;
@@ -64,7 +82,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should sign each entry with authority signature', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const entry = board.publishVote(pollId, vote, hash);
@@ -74,8 +92,8 @@ describe('PublicBulletinBoard', () => {
 
     it('should handle multiple votes for same poll', () => {
       const pollId = new Uint8Array([1, 2, 3]);
-      const vote1 = [100n, 200n];
-      const vote2 = [300n, 400n];
+      const vote1 = rec([100n, 200n]);
+      const vote2 = rec([300n, 400n]);
       const hash1 = new Uint8Array([4]);
       const hash2 = new Uint8Array([5]);
 
@@ -91,7 +109,7 @@ describe('PublicBulletinBoard', () => {
     it('should handle votes for different polls', () => {
       const pollId1 = new Uint8Array([1]);
       const pollId2 = new Uint8Array([2]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([3]);
 
       board.publishVote(pollId1, vote, hash);
@@ -111,7 +129,7 @@ describe('PublicBulletinBoard', () => {
       const encryptedVotes = [
         [10n, 20n, 30n],
         [40n, 50n, 60n],
-      ];
+      ].map(rec);
 
       const proof = board.publishTally(
         pollId,
@@ -132,7 +150,7 @@ describe('PublicBulletinBoard', () => {
       const pollId = new Uint8Array([1]);
       const tallies = [100n];
       const choices = ['Option'];
-      const votes = [[50n]];
+      const votes = [[50n]].map(rec);
 
       const proof = board.publishTally(pollId, tallies, choices, votes);
 
@@ -143,7 +161,7 @@ describe('PublicBulletinBoard', () => {
       const pollId = new Uint8Array([1, 2, 3]);
       const tallies = [100n, 200n];
       const choices = ['A', 'B'];
-      const votes = [[10n, 20n]];
+      const votes = [[10n, 20n]].map(rec);
 
       board.publishTally(pollId, tallies, choices, votes);
 
@@ -162,7 +180,7 @@ describe('PublicBulletinBoard', () => {
       const pollId = new Uint8Array([1]);
       const tallies = [100n];
       const choices = ['Option'];
-      const votes = [[50n]];
+      const votes = [[50n]].map(rec);
 
       const before = Date.now() * 1000;
       const proof = board.publishTally(pollId, tallies, choices, votes);
@@ -176,7 +194,7 @@ describe('PublicBulletinBoard', () => {
   describe('Entry Verification', () => {
     it('should verify valid entry', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const entry = board.publishVote(pollId, vote, hash);
@@ -186,7 +204,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should reject entry with tampered hash', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const entry = board.publishVote(pollId, vote, hash);
@@ -197,7 +215,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should reject entry with invalid signature', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const entry = board.publishVote(pollId, vote, hash);
@@ -208,11 +226,11 @@ describe('PublicBulletinBoard', () => {
 
     it('should reject entry with tampered vote data', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const entry = board.publishVote(pollId, vote, hash);
-      const tampered = { ...entry, encryptedVote: [999n] };
+      const tampered = { ...entry, encryptedVote: rec([999n]) };
 
       expect(board.verifyEntry(tampered)).toBe(false);
     });
@@ -225,7 +243,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should verify merkle tree with single entry', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       board.publishVote(pollId, vote, hash);
@@ -235,7 +253,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should verify merkle tree with multiple entries', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       for (let i = 0; i < 10; i++) {
         const hash = new Uint8Array([i]);
@@ -247,7 +265,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should update merkle root with each new entry', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       const entry1 = board.publishVote(pollId, vote, new Uint8Array([1]));
       const entry2 = board.publishVote(pollId, vote, new Uint8Array([2]));
@@ -268,7 +286,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should compute merkle root as hex string for board with entries', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       board.publishVote(pollId, vote, hash);
@@ -281,7 +299,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should return different merkle roots as entries are added', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       const initialRoot = board.computeMerkleRoot();
 
@@ -304,7 +322,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should return merkle root matching latest entry', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const entry = board.publishVote(pollId, vote, hash);
@@ -324,7 +342,7 @@ describe('PublicBulletinBoard', () => {
       // Setup test data
       const poll1 = new Uint8Array([1]);
       const poll2 = new Uint8Array([2]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       board.publishVote(poll1, vote, new Uint8Array([1]));
       board.publishVote(poll1, vote, new Uint8Array([2]));
@@ -376,7 +394,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should export bulletin board with entries', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n, 200n];
+      const vote = rec([100n, 200n]);
       const hash = new Uint8Array([2]);
 
       board.publishVote(pollId, vote, hash);
@@ -390,11 +408,11 @@ describe('PublicBulletinBoard', () => {
 
     it('should export bulletin board with tally proofs', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       board.publishVote(pollId, vote, hash);
-      board.publishTally(pollId, [100n], ['Option'], [[50n]]);
+      board.publishTally(pollId, [100n], ['Option'], [[50n]].map(rec));
 
       const exported = board.export();
 
@@ -406,7 +424,7 @@ describe('PublicBulletinBoard', () => {
   describe('Security Properties', () => {
     it('should maintain append-only property', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       board.publishVote(pollId, vote, new Uint8Array([1]));
       board.publishVote(pollId, vote, new Uint8Array([2]));
@@ -426,7 +444,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should detect sequence number gaps', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       const entry1 = board.publishVote(pollId, vote, new Uint8Array([1]));
       const entry2 = board.publishVote(pollId, vote, new Uint8Array([2]));
@@ -436,7 +454,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should maintain cryptographic chain integrity', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       for (let i = 0; i < 5; i++) {
         board.publishVote(pollId, vote, new Uint8Array([i]));
@@ -452,7 +470,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should prevent vote tampering detection', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
       const hash = new Uint8Array([2]);
 
       const entry = board.publishVote(pollId, vote, hash);
@@ -460,7 +478,7 @@ describe('PublicBulletinBoard', () => {
       // Tamper with vote
       const tampered = {
         ...entry,
-        encryptedVote: [999n],
+        encryptedVote: rec([999n]),
       };
 
       expect(board.verifyEntry(tampered)).toBe(false);
@@ -468,7 +486,7 @@ describe('PublicBulletinBoard', () => {
 
     it('should handle large vote counts', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       for (let i = 0; i < 100; i++) {
         const hash = new Uint8Array([i % 256]);
@@ -481,10 +499,10 @@ describe('PublicBulletinBoard', () => {
 
     it('should handle large encrypted vote values', () => {
       const pollId = new Uint8Array([1]);
-      const largeVote = [
+      const largeVote = rec([
         BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'),
         BigInt('0x123456789ABCDEF0123456789ABCDEF0'),
-      ];
+      ]);
       const hash = new Uint8Array([1]);
 
       const entry = board.publishVote(pollId, largeVote, hash);
@@ -497,7 +515,7 @@ describe('PublicBulletinBoard', () => {
   describe('Government Requirements Compliance', () => {
     it('REQUIREMENT: shall publish encrypted votes to public bulletin board', () => {
       const pollId = new Uint8Array([1]);
-      const encryptedVote = [123n, 456n];
+      const encryptedVote = rec([123n, 456n]);
       const voterIdHash = new Uint8Array([2]);
 
       const entry = board.publishVote(pollId, encryptedVote, voterIdHash);
@@ -508,7 +526,7 @@ describe('PublicBulletinBoard', () => {
 
     it('REQUIREMENT: shall allow observers to download complete vote set', () => {
       const pollId = new Uint8Array([1]);
-      const vote = [100n];
+      const vote = rec([100n]);
 
       board.publishVote(pollId, vote, new Uint8Array([1]));
       board.publishVote(pollId, vote, new Uint8Array([2]));
@@ -523,7 +541,7 @@ describe('PublicBulletinBoard', () => {
       const pollId = new Uint8Array([1]);
       const tallies = [100n, 200n];
       const choices = ['A', 'B'];
-      const votes = [[50n, 100n]];
+      const votes = [[50n, 100n]].map(rec);
 
       const proof = board.publishTally(pollId, tallies, choices, votes);
 
@@ -535,7 +553,7 @@ describe('PublicBulletinBoard', () => {
       const pollId = new Uint8Array([1]);
       const tallies = [100n, 200n];
       const choices = ['A', 'B'];
-      const votes = [[50n, 100n]];
+      const votes = [[50n, 100n]].map(rec);
 
       const proof = board.publishTally(pollId, tallies, choices, votes);
 

@@ -430,8 +430,23 @@ describe('Property-Based Tests: Threshold Key Generation', () => {
         expect(result.tallies[0]).toBe(plaintext);
       }
 
-      // Ensure we tested at least 4 distinct subsets
-      expect(testedSubsets.size).toBeGreaterThanOrEqual(4);
+      // Random draws can repeat subsets, so also cover every 2-subset of the
+      // 4 shares deterministically.
+      for (let a = 0; a < keyPair.keyShares.length; a++) {
+        for (let b = a + 1; b < keyPair.keyShares.length; b++) {
+          const pair = [keyPair.keyShares[a], keyPair.keyShares[b]];
+          testedSubsets.add(pair.map((s) => s.index).sort().join(','));
+          const result = combiner.combine(
+            pair.map((share) => allPartials[share.index - 1]),
+            [ciphertext],
+            keyPair.publicKey,
+            keyPair.config,
+          );
+          expect(result.tallies[0]).toBe(plaintext);
+        }
+      }
+      // All C(4,2) = 6 subsets were tested
+      expect(testedSubsets.size).toBe(6);
     }, 60000);
 
     it('should generate unique shares for each Guardian', async () => {

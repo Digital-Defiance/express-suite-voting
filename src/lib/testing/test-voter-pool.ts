@@ -3,17 +3,21 @@
  * Manages a pool of pre-initialized voters and authority for performance testing.
  */
 import { TestMember } from './test-member.js';
+import type { KeyPair } from 'paillier-bigint';
+import { generatePaillierPollKeys } from '../suites/paillier-suite.js';
 
 export class TestVoterPool {
   private static voters: TestMember[] = [];
   private static authority: TestMember | undefined = undefined;
+  private static pollKeys: KeyPair | undefined = undefined;
   private static initialized = false;
 
   static async initialize(poolSize = 1000): Promise<void> {
     if (this.initialized) return;
 
     const authority = TestMember.create('Authority');
-    await authority.deriveVotingKeys();
+    // The authority signs receipts; polls use their own random key.
+    this.pollKeys = await generatePaillierPollKeys({ bitLength: 1024 });
     this.authority = authority;
 
     // Voters only need an identity to cast votes
@@ -28,6 +32,11 @@ export class TestVoterPool {
     return this.authority;
   }
 
+  /** Per-poll Paillier key pair shared by the pool's tests. */
+  static getPollKeys(): KeyPair {
+    if (!this.pollKeys) throw new Error('Pool not initialized');
+    return this.pollKeys;
+  }
   static getVoter(index: number): TestMember {
     if (!this.initialized) throw new Error('Pool not initialized');
     if (index < 0 || index >= this.voters.length) {
@@ -55,6 +64,7 @@ export class TestVoterPool {
   static reset(): void {
     this.voters = [];
     this.authority = undefined;
+    this.pollKeys = undefined;
     this.initialized = false;
   }
 }

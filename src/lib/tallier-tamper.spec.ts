@@ -6,6 +6,9 @@ import { generateRandomKeys, type KeyPair } from 'paillier-bigint';
 import { PollTallier } from './tallier.js';
 import { VotingMethod } from './enumerations/index.js';
 import type { IPoll } from './interfaces/poll.js';
+import type { EncryptedVote } from './interfaces/encrypted-vote.js';
+import { BallotSuiteId } from './suites/ballot-suite-id.js';
+import { paillierCiphertextWidth } from './suites/paillier-suite.js';
 
 let keys: KeyPair;
 let other: KeyPair;
@@ -14,9 +17,25 @@ beforeAll(async () => {
   other = await generateRandomKeys(1024);
 });
 
-function poll(method: VotingMethod, k: number, ballots: readonly (readonly bigint[])[], closed = true): IPoll {
-  const votes = new Map<string, readonly bigint[]>();
-  ballots.forEach((b, i) => votes.set(`v${i}`, b));
+// Adapter for the 2.0.0 record API. A bigint becomes a fixed-width big-endian
+// entry (a negative bigint becomes its two's complement in that width, which
+// is an invalid ciphertext above n^2). A JS number becomes an entry of the
+// wrong width; any other non-bigint is passed through as a non-Uint8Array entry.
+function entry(c: unknown): unknown {
+  const width = paillierCiphertextWidth(keys.publicKey);
+  if (typeof c === 'number') return new Uint8Array([c & 0xff]);
+  if (typeof c !== 'bigint') return c;
+  let v = c < 0n ? (1n << BigInt(8 * width)) + c : c;
+  const out = new Uint8Array(width);
+  for (let i = width - 1; i >= 0; i--) { out[i] = Number(v & 0xffn); v >>= 8n; }
+  if (v !== 0n) throw new RangeError('test value does not fit the ciphertext width');
+  return out;
+}
+const rec = (cts: readonly unknown[]): EncryptedVote =>
+  ({ ballotSuite: BallotSuiteId.Paillier, ciphertexts: cts.map(entry) }) as EncryptedVote;
+function poll(method: VotingMethod, k: number, ballots: readonly (readonly unknown[])[], closed = true): IPoll {
+  const votes = new Map<string, EncryptedVote>();
+  ballots.forEach((b, i) => votes.set(`v${i}`, rec(b)));
   return {
     id: new Uint8Array([7]), choices: Array.from({ length: k }, (_, i) => `c${i}`), method,
     isClosed: closed, voterCount: ballots.length, createdAt: 0, closedAt: closed ? 1 : undefined,
@@ -88,8 +107,8 @@ describe('tallier: structural attacks', () => {
     expect(rr[0]).not.toBe(b[0]);
     expect(tallier().tally(poll(VotingMethod.Plurality, 2, [b, rr])).tallies).toEqual([2n, 0n]);
   });
-  test('the authority must hold a private key', () => {
-    expect(() => new PollTallier({} as never, keys.privateKey, keys.publicKey)).toThrow(/private key/);
+  test('the tallier must be given a private key', () => {
+    expect(() => new PollTallier({} as never, undefined as never, keys.publicKey)).toThrow(/private key/);
   });
   test('large poll: 500 voters, totals match and only one decryption per choice', () => {
     let calls = 0;

@@ -2,6 +2,7 @@
  * Bulletin board interface for public vote publication and verification.
  */
 import type { PlatformID } from './platform.js';
+import type { EncryptedVote } from './encrypted-vote.js';
 import { BulletinBoardEntry } from './bulletin-board-entry.js';
 import { TallyProof } from './tally-proof.js';
 
@@ -9,7 +10,7 @@ export interface BulletinBoard<TID extends PlatformID = Uint8Array> {
   /** Publish encrypted vote to bulletin board */
   publishVote(
     pollId: TID,
-    encryptedVote: bigint[],
+    encryptedVote: EncryptedVote,
     voterIdHash: Uint8Array,
   ): BulletinBoardEntry<TID>;
 
@@ -18,7 +19,7 @@ export interface BulletinBoard<TID extends PlatformID = Uint8Array> {
     pollId: TID,
     tallies: bigint[],
     choices: string[],
-    encryptedVotes: bigint[][],
+    encryptedVotes: readonly EncryptedVote[],
   ): TallyProof<TID>;
   /** Get all entries for a poll */
   getEntries(pollId: TID): readonly BulletinBoardEntry<TID>[];

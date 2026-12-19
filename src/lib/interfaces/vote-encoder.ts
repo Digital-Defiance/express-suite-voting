@@ -1,26 +1,25 @@
-import type { PlatformID } from './platform.js';
 import { VotingMethod } from '../enumerations/index.js';
 import { EncryptedVote } from './encrypted-vote.js';
 
 /**
  * Vote encoder interface for encrypting votes.
- * Converts vote choices into encrypted Paillier ciphertexts.
+ * Converts vote choices into an encrypted ballot record under the poll key.
  */
-export interface IVoteEncoder<TID extends PlatformID = Uint8Array> {
+export interface IVoteEncoder {
   /**
    * Encode a plurality vote (single choice).
    * @param choiceIndex - Index of chosen option
    * @param choiceCount - Total number of choices
    * @returns Encrypted vote
    */
-  encodePlurality(choiceIndex: number, choiceCount: number): EncryptedVote<TID>;
+  encodePlurality(choiceIndex: number, choiceCount: number): EncryptedVote;
   /**
    * Encode an approval vote (multiple choices).
    * @param choices - Indices of approved options
    * @param choiceCount - Total number of choices
    * @returns Encrypted vote
    */
-  encodeApproval(choices: number[], choiceCount: number): EncryptedVote<TID>;
+  encodeApproval(choices: number[], choiceCount: number): EncryptedVote;
   /**
    * Encode a weighted vote.
    * @param choiceIndex - Index of chosen option
@@ -32,14 +31,14 @@ export interface IVoteEncoder<TID extends PlatformID = Uint8Array> {
     choiceIndex: number,
     weight: bigint,
     choiceCount: number,
-  ): EncryptedVote<TID>;
+  ): EncryptedVote;
   /**
    * Encode a Borda count vote (ranked with points).
    * @param rankings - Indices in preference order
    * @param choiceCount - Total number of choices
    * @returns Encrypted vote
    */
-  encodeBorda(rankings: number[], choiceCount: number): EncryptedVote<TID>;
+  encodeBorda(rankings: number[], choiceCount: number): EncryptedVote;
   /**
    * Encode a ranked choice vote (for IRV).
    * @param rankings - Indices in preference order
@@ -49,7 +48,7 @@ export interface IVoteEncoder<TID extends PlatformID = Uint8Array> {
   encodeRankedChoice(
     rankings: number[],
     choiceCount: number,
-  ): EncryptedVote<TID>;
+  ): EncryptedVote;
   /**
    * Encode vote based on method.
    * @param method - Voting method
@@ -66,5 +65,5 @@ export interface IVoteEncoder<TID extends PlatformID = Uint8Array> {
       weight?: bigint;
     },
     choiceCount: number,
-  ): EncryptedVote<TID>;
+  ): EncryptedVote;
 }

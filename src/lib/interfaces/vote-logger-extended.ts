@@ -1,4 +1,5 @@
 import type { PlatformID } from './platform.js';
+import type { EncryptedVote } from './encrypted-vote.js';
 import { IVoteLogger } from './vote-logger.js';
 
 /**
@@ -9,13 +10,13 @@ export interface IVoteLoggerExtended<
 > extends IVoteLogger<TID> {
   appendVote(
     voterId: TID,
-    encryptedVote: bigint[],
+    encryptedVote: EncryptedVote,
     timestamp: number,
   ): Promise<void>;
   getVoteCount(): number;
   replayVotes(): AsyncGenerator<{
     voterId: TID;
-    encryptedVote: bigint[];
+    encryptedVote: EncryptedVote;
     timestamp: number;
   }>;
 }

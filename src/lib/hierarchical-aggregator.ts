@@ -1,8 +1,10 @@
 /**
  * Hierarchical Vote Aggregator for U.S. Scale Elections
  * Handles millions of votes through precinct → county → state → national aggregation
+ *
+ * Aggregation goes through the poll key's ballot suite (`aggregate` and
+ * `combineTallies`), so it works for every homomorphic suite.
  */
-import type { PublicKey } from 'paillier-bigint';
 import type { PlatformID, IVotingVoter } from './interfaces/platform.js';
 import { JurisdictionLevel } from './enumerations/jurisdictional-level.js';
 import { AggregatedTally } from './interfaces/aggregated-tally.js';
@@ -11,6 +13,42 @@ import { EncryptedVote } from './interfaces/encrypted-vote.js';
 import { JurisdictionConfig } from './interfaces/jurisdiction-config.js';
 import { IVoteLogger } from './interfaces/vote-logger.js';
 import { Poll } from './poll-core.js';
+import type { IPollKey } from './suites/ballot-suite.js';
+import { BallotSuiteError, BallotSuiteErrorType } from './suites/errors.js';
+
+function combineChildTallies<TID extends PlatformID>(
+  pollKey: IPollKey<unknown>,
+  tallies: readonly AggregatedTally<TID>[],
+): unknown {
+  const suite = pollKey.suite;
+  if (!suite.combineTallies) {
+    throw new BallotSuiteError(
+      BallotSuiteErrorType.MethodNotSupported,
+      `ballot suite ${suite.name} cannot combine tallies`,
+    );
+  }
+  for (const t of tallies) {
+    if (t.ballotSuite !== suite.id) {
+      throw new BallotSuiteError(
+        BallotSuiteErrorType.WrongSuite,
+        `child tally uses ballot suite ${String(t.ballotSuite)}, expected ${suite.id}`,
+      );
+    }
+  }
+  return suite.combineTallies(
+    pollKey.publicKey,
+    tallies.map((t) => t.tally),
+  );
+}
+
+function idKey<TID extends PlatformID>(id: TID): string {
+  if (id instanceof Uint8Array) {
+    return Array.from(id)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return String(id);
+}
 
 /**
  * Precinct-level aggregator - handles ~900 votes in memory
@@ -22,7 +60,6 @@ export class PrecinctAggregator<TID extends PlatformID = Uint8Array> {
   private readonly logger?: IVoteLogger<TID>;
   private readonly checkpointMgr?: ICheckpointManager<TID>;
   private checkpointInterval = 100;
-
   constructor(
     poll: Poll<TID>,
     config: JurisdictionConfig<TID>,
@@ -37,14 +74,11 @@ export class PrecinctAggregator<TID extends PlatformID = Uint8Array> {
     this.logger = logger;
     this.checkpointMgr = checkpointMgr;
   }
-
-  async vote(voter: IVotingVoter<TID>, vote: EncryptedVote<TID>): Promise<void> {
+  async vote(voter: IVotingVoter<TID>, vote: EncryptedVote): Promise<void> {
     this.poll.vote(voter, vote);
-
     if (this.logger) {
-      await this.logger.appendVote(voter.id, vote.encrypted, Date.now());
+      await this.logger.appendVote(voter.id, vote, Date.now());
     }
-
     if (
       this.checkpointMgr &&
       this.poll.voterCount % this.checkpointInterval === 0
@@ -52,27 +86,25 @@ export class PrecinctAggregator<TID extends PlatformID = Uint8Array> {
       await this.checkpointMgr.saveCheckpoint(this.getTally());
     }
   }
-
+  /** Homomorphic sum of every ballot cast in this precinct. */
   getTally(): AggregatedTally<TID> {
-    const votes = this.poll.getEncryptedVotes();
-    const choiceCount = this.poll.choices.length;
-    const encryptedTallies: bigint[] = Array(choiceCount).fill(0n) as bigint[];
-
-    for (const encryptedVote of votes.values()) {
-      for (let i = 0; i < choiceCount; i++) {
-        encryptedTallies[i] = encryptedVote[i];
-      }
+    const { suite, publicKey } = this.poll.pollKey;
+    if (!suite.aggregate) {
+      throw new BallotSuiteError(
+        BallotSuiteErrorType.MethodNotSupported,
+        `ballot suite ${suite.name} cannot aggregate ballots`,
+      );
     }
-
+    const ballots = Array.from(this.poll.getEncryptedVotes().values());
     return {
       jurisdictionId: this.config.id,
       level: JurisdictionLevel.Precinct,
-      encryptedTallies,
+      ballotSuite: suite.id,
+      tally: suite.aggregate(publicKey, this.poll.encodingPlan, ballots),
       voterCount: this.poll.voterCount,
       timestamp: Date.now(),
     };
   }
-
   close(): void {
     this.poll.close();
   }
@@ -84,24 +116,20 @@ export class PrecinctAggregator<TID extends PlatformID = Uint8Array> {
 export class CountyAggregator<TID extends PlatformID = Uint8Array> {
   private readonly config: JurisdictionConfig<TID>;
   private readonly precinctTallies = new Map<string, AggregatedTally<TID>>();
-  private readonly votingPublicKey: PublicKey;
-
-  constructor(config: JurisdictionConfig<TID>, votingPublicKey: PublicKey) {
+  protected readonly pollKey: IPollKey<unknown>;
+  constructor(config: JurisdictionConfig<TID>, pollKey: IPollKey<unknown>) {
     if (config.level !== JurisdictionLevel.County) {
       throw new Error('CountyAggregator requires county-level config');
     }
     this.config = config;
-    this.votingPublicKey = votingPublicKey;
+    this.pollKey = pollKey;
   }
-
   /**
    * Add precinct tally to county aggregate
    */
   addPrecinctTally(tally: AggregatedTally<TID>): void {
-    const key = this.toKey(tally.jurisdictionId);
-    this.precinctTallies.set(key, tally);
+    this.precinctTallies.set(idKey(tally.jurisdictionId), tally);
   }
-
   /**
    * Get aggregated county tally
    */
@@ -110,43 +138,15 @@ export class CountyAggregator<TID extends PlatformID = Uint8Array> {
     if (tallies.length === 0) {
       throw new Error('No precinct tallies to aggregate');
     }
-
-    const choiceCount = tallies[0].encryptedTallies.length;
-    const encryptedTallies: bigint[] = Array(choiceCount).fill(0n) as bigint[];
-    let totalVoters = 0;
-
-    for (const tally of tallies) {
-      for (let i = 0; i < choiceCount; i++) {
-        if (encryptedTallies[i] === 0n) {
-          encryptedTallies[i] = tally.encryptedTallies[i];
-        } else {
-          // Homomorphic addition
-          encryptedTallies[i] = this.votingPublicKey.addition(
-            encryptedTallies[i] as bigint,
-            tally.encryptedTallies[i],
-          );
-        }
-      }
-      totalVoters += tally.voterCount;
-    }
-
     return {
       jurisdictionId: this.config.id,
       level: JurisdictionLevel.County,
-      encryptedTallies,
-      voterCount: totalVoters,
+      ballotSuite: this.pollKey.suite.id,
+      tally: combineChildTallies(this.pollKey, tallies),
+      voterCount: tallies.reduce((sum, t) => sum + t.voterCount, 0),
       timestamp: Date.now(),
       childJurisdictions: tallies.map((t) => t.jurisdictionId),
     };
-  }
-
-  private toKey(id: TID): string {
-    if (id instanceof Uint8Array) {
-      return Array.from(id)
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    }
-    return String(id);
   }
 }
 
@@ -156,127 +156,65 @@ export class CountyAggregator<TID extends PlatformID = Uint8Array> {
 export class StateAggregator<TID extends PlatformID = Uint8Array> {
   private readonly config: JurisdictionConfig<TID>;
   private readonly countyTallies = new Map<string, AggregatedTally<TID>>();
-  private readonly votingPublicKey: PublicKey;
-
-  constructor(config: JurisdictionConfig<TID>, votingPublicKey: PublicKey) {
+  protected readonly pollKey: IPollKey<unknown>;
+  constructor(config: JurisdictionConfig<TID>, pollKey: IPollKey<unknown>) {
     if (config.level !== JurisdictionLevel.State) {
       throw new Error('StateAggregator requires state-level config');
     }
     this.config = config;
-    this.votingPublicKey = votingPublicKey;
+    this.pollKey = pollKey;
   }
-
   addCountyTally(tally: AggregatedTally<TID>): void {
-    const key = this.toKey(tally.jurisdictionId);
-    this.countyTallies.set(key, tally);
+    this.countyTallies.set(idKey(tally.jurisdictionId), tally);
   }
-
   getTally(): AggregatedTally<TID> {
     const tallies = Array.from(this.countyTallies.values());
     if (tallies.length === 0) {
       throw new Error('No county tallies to aggregate');
     }
-
-    const choiceCount = tallies[0].encryptedTallies.length;
-    const encryptedTallies: bigint[] = Array(choiceCount).fill(0n) as bigint[];
-    let totalVoters = 0;
-
-    for (const tally of tallies) {
-      for (let i = 0; i < choiceCount; i++) {
-        if (encryptedTallies[i] === 0n) {
-          encryptedTallies[i] = tally.encryptedTallies[i];
-        } else {
-          encryptedTallies[i] = this.votingPublicKey.addition(
-            encryptedTallies[i] as bigint,
-            tally.encryptedTallies[i],
-          );
-        }
-      }
-      totalVoters += tally.voterCount;
-    }
-
     return {
       jurisdictionId: this.config.id,
       level: JurisdictionLevel.State,
-      encryptedTallies,
-      voterCount: totalVoters,
+      ballotSuite: this.pollKey.suite.id,
+      tally: combineChildTallies(this.pollKey, tallies),
+      voterCount: tallies.reduce((sum, t) => sum + t.voterCount, 0),
       timestamp: Date.now(),
       childJurisdictions: tallies.map((t) => t.jurisdictionId),
     };
   }
-
-  private toKey(id: TID): string {
-    if (id instanceof Uint8Array) {
-      return Array.from(id)
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    }
-    return String(id);
-  }
 }
 
 /**
- * National-level aggregator - combines state tallies and decrypts final result
+ * National-level aggregator - combines state tallies
  */
 export class NationalAggregator<TID extends PlatformID = Uint8Array> {
   private readonly config: JurisdictionConfig<TID>;
   private readonly stateTallies = new Map<string, AggregatedTally<TID>>();
-  private readonly votingPublicKey: PublicKey;
-
-  constructor(config: JurisdictionConfig<TID>, votingPublicKey: PublicKey) {
+  protected readonly pollKey: IPollKey<unknown>;
+  constructor(config: JurisdictionConfig<TID>, pollKey: IPollKey<unknown>) {
     if (config.level !== JurisdictionLevel.National) {
       throw new Error('NationalAggregator requires national-level config');
     }
     this.config = config;
-    this.votingPublicKey = votingPublicKey;
+    this.pollKey = pollKey;
   }
-
   addStateTally(tally: AggregatedTally<TID>): void {
-    const key = this.toKey(tally.jurisdictionId);
-    this.stateTallies.set(key, tally);
+    this.stateTallies.set(idKey(tally.jurisdictionId), tally);
   }
-
   getTally(): AggregatedTally<TID> {
     const tallies = Array.from(this.stateTallies.values());
     if (tallies.length === 0) {
       throw new Error('No state tallies to aggregate');
     }
-
-    const choiceCount = tallies[0].encryptedTallies.length;
-    const encryptedTallies: bigint[] = Array(choiceCount).fill(0n) as bigint[];
-    let totalVoters = 0;
-
-    for (const tally of tallies) {
-      for (let i = 0; i < choiceCount; i++) {
-        if (encryptedTallies[i] === 0n) {
-          encryptedTallies[i] = tally.encryptedTallies[i];
-        } else {
-          encryptedTallies[i] = this.votingPublicKey.addition(
-            encryptedTallies[i] as bigint,
-            tally.encryptedTallies[i],
-          );
-        }
-      }
-      totalVoters += tally.voterCount;
-    }
-
     return {
       jurisdictionId: this.config.id,
       level: JurisdictionLevel.National,
-      encryptedTallies,
-      voterCount: totalVoters,
+      ballotSuite: this.pollKey.suite.id,
+      tally: combineChildTallies(this.pollKey, tallies),
+      voterCount: tallies.reduce((sum, t) => sum + t.voterCount, 0),
       timestamp: Date.now(),
       childJurisdictions: tallies.map((t) => t.jurisdictionId),
     };
-  }
-
-  private toKey(id: TID): string {
-    if (id instanceof Uint8Array) {
-      return Array.from(id)
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    }
-    return String(id);
   }
 }
 

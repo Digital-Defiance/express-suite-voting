@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll } from '@jest/globals';
 import { generateRandomKeysSync as generateKeyPair } from 'paillier-bigint';
-import type { PrivateKey, PublicKey } from 'paillier-bigint';
+import type { KeyPair, PrivateKey, PublicKey } from 'paillier-bigint';
+import type { IPollKey } from '../lib/suites/ballot-suite.js';
+import { paillierPollKey } from '../lib/suites/paillier-suite.js';
 import { BatchVoteProcessor } from './persistent-state.js';
 import { VoteEncoder } from '../lib/encoder.js';
 import type { IVotingVoter } from '../lib/interfaces/platform.js';
@@ -20,19 +22,15 @@ class MockMember implements IVotingVoter<Buffer> {
 }
 
 describe('Node Persistent State', () => {
-  let authority: MockMember;
   let encoder: VoteEncoder;
+  let pollKeys: KeyPair;
+  let pollKey: IPollKey<unknown>;
 
   beforeAll(() => {
     const keyPair = generateKeyPair(512);
-    authority = new MockMember(
-      Buffer.from([1]),
-      Buffer.from([1]),
-      Buffer.from([1]),
-      keyPair.publicKey,
-      keyPair.privateKey,
-    );
-    encoder = new VoteEncoder(authority.votingPublicKey);
+    pollKeys = keyPair;
+    pollKey = paillierPollKey(keyPair.publicKey);
+    encoder = new VoteEncoder(pollKey);
   });
 
   describe('BatchVoteProcessor', () => {
@@ -56,8 +54,8 @@ describe('Node Persistent State', () => {
           Buffer.from([i]),
           Buffer.from([i]),
           Buffer.from([i]),
-          authority.votingPublicKey,
-          authority.votingPrivateKey,
+          pollKeys.publicKey,
+          pollKeys.privateKey,
         );
         const isFull = processor.addVote(voter, vote);
         expect(isFull).toBe(false);
@@ -74,22 +72,22 @@ describe('Node Persistent State', () => {
         Buffer.from([1]),
         Buffer.from([1]),
         Buffer.from([1]),
-        authority.votingPublicKey,
-        authority.votingPrivateKey,
+        pollKeys.publicKey,
+        pollKeys.privateKey,
       );
       const voter2 = new MockMember(
         Buffer.from([2]),
         Buffer.from([2]),
         Buffer.from([2]),
-        authority.votingPublicKey,
-        authority.votingPrivateKey,
+        pollKeys.publicKey,
+        pollKeys.privateKey,
       );
       const voter3 = new MockMember(
         Buffer.from([3]),
         Buffer.from([3]),
         Buffer.from([3]),
-        authority.votingPublicKey,
-        authority.votingPrivateKey,
+        pollKeys.publicKey,
+        pollKeys.privateKey,
       );
 
       expect(processor.addVote(voter1, vote)).toBe(false);
@@ -106,8 +104,8 @@ describe('Node Persistent State', () => {
           Buffer.from([i]),
           Buffer.from([i]),
           Buffer.from([i]),
-          authority.votingPublicKey,
-          authority.votingPrivateKey,
+          pollKeys.publicKey,
+          pollKeys.privateKey,
         );
         processor.addVote(voter, vote);
       }
@@ -142,8 +140,8 @@ describe('Node Persistent State', () => {
           Buffer.from([i]),
           Buffer.from([i]),
           Buffer.from([i]),
-          authority.votingPublicKey,
-          authority.votingPrivateKey,
+          pollKeys.publicKey,
+          pollKeys.privateKey,
         );
         processor.addVote(voter, vote);
       }
@@ -159,8 +157,8 @@ describe('Node Persistent State', () => {
           Buffer.from([i]),
           Buffer.from([i]),
           Buffer.from([i]),
-          authority.votingPublicKey,
-          authority.votingPrivateKey,
+          pollKeys.publicKey,
+          pollKeys.privateKey,
         );
         processor.addVote(voter, vote);
       }
@@ -185,8 +183,8 @@ describe('Node Persistent State', () => {
           Buffer.from([i]),
           Buffer.from([i]),
           Buffer.from([i]),
-          authority.votingPublicKey,
-          authority.votingPrivateKey,
+          pollKeys.publicKey,
+          pollKeys.privateKey,
         );
         processor.addVote(voter, vote);
       }
@@ -207,16 +205,16 @@ describe('Node Persistent State', () => {
         Buffer.from([1]),
         Buffer.from([1]),
         Buffer.from([1]),
-        authority.votingPublicKey,
-        authority.votingPrivateKey,
+        pollKeys.publicKey,
+        pollKeys.privateKey,
       );
       processor.addVote(voter, vote);
 
       await processor.processBatch(async (batch) => {
         batch.forEach(({ vote }) => {
           expect(vote).toBeDefined();
-          expect(vote.encrypted).toBeDefined();
-          expect(Array.isArray(vote.encrypted)).toBe(true);
+          expect(vote.ciphertexts).toBeDefined();
+          expect(Array.isArray(vote.ciphertexts)).toBe(true);
         });
       });
     });

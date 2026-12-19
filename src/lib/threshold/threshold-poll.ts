@@ -13,7 +13,10 @@ import type { IVotingAuthority, PlatformID, IVotingVoter } from '../interfaces/p
 import type { VotingMethod } from '../enumerations/index.js';
 import type { EncryptedVote } from '../interfaces/encrypted-vote.js';
 import type { VoteReceipt } from '../interfaces/voting-receipt.js';
-import { Poll } from '../poll-core.js';
+import { Poll, type PollOptions } from '../poll-core.js';
+import type { IPollKey } from '../suites/ballot-suite.js';
+import type { BallotSuiteId } from '../suites/ballot-suite-id.js';
+import { paillierPollKey } from '../suites/paillier-suite.js';
 import { CeremonyCoordinator } from './ceremony-coordinator.js';
 import type { ICeremonyCoordinator } from './interfaces/ceremony-coordinator.js';
 import type { IntervalConfig } from './interfaces/interval-config.js';
@@ -69,9 +72,17 @@ export class ThresholdPoll<
     authority: IVotingAuthority<TID>,
     publicKey: PublicKey,
     config: ThresholdPollConfig<TID>,
+    options?: PollOptions,
   ) {
     // Create the inner standard poll (same encryption and vote encoding)
-    this._innerPoll = new Poll<TID>(id, choices, method, authority, publicKey);
+    this._innerPoll = new Poll<TID>(
+      id,
+      choices,
+      method,
+      authority,
+      paillierPollKey(publicKey),
+      options,
+    );
 
     this._thresholdConfig = config.thresholdConfig;
     this._intervalConfig = config.intervalConfig;
@@ -144,6 +155,12 @@ export class ThresholdPoll<
   get method(): VotingMethod {
     return this._innerPoll.method;
   }
+  get pollKey(): IPollKey<unknown> {
+    return this._innerPoll.pollKey;
+  }
+  get ballotSuite(): BallotSuiteId {
+    return this._innerPoll.ballotSuite;
+  }
 
   get isClosed(): boolean {
     return this._innerPoll.isClosed;
@@ -165,13 +182,13 @@ export class ThresholdPoll<
     return this._innerPoll.auditLog;
   }
 
-  getEncryptedVotes(): ReadonlyMap<string, readonly bigint[]> {
+  getEncryptedVotes(): ReadonlyMap<string, EncryptedVote> {
     return this._innerPoll.getEncryptedVotes();
   }
 
   vote(
     voter: IVotingVoter<TID>,
-    encryptedVote: EncryptedVote<TID>,
+    encryptedVote: EncryptedVote,
   ): VoteReceipt<TID> {
     const receipt = this._innerPoll.vote(voter, encryptedVote);
 

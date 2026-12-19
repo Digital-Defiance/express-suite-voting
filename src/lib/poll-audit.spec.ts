@@ -1,7 +1,8 @@
 /**
  * Integration tests for Poll with Audit Log (Requirement 1.1)
  */
-import { describe, it, expect, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, beforeEach } from '@jest/globals';
+import { generateRandomKeysSync } from 'paillier-bigint';
 import type { PrivateKey, PublicKey } from 'paillier-bigint';
 import type { IVotingAuthority } from './interfaces/platform.js';
 import { IVotingIdProvider } from './interfaces/platform.js';
@@ -10,6 +11,20 @@ import { AuditEventType } from './audit.js';
 import { VotingMethod } from './enumerations/voting-method.js';
 import type { EncryptedVote } from './interfaces/encrypted-vote.js';
 import { Poll } from './poll-core.js';
+import { VoteEncoder } from './encoder.js';
+import type { IPollKey } from './suites/ballot-suite.js';
+import { paillierPollKey } from './suites/paillier-suite.js';
+// Encodes a vote for the given poll with a real Paillier encryption.
+function ballot(
+  poll: Poll<Uint8Array>,
+  data: { choiceIndex?: number; choices?: number[]; rankings?: number[]; weight?: bigint },
+): EncryptedVote {
+  return new VoteEncoder(poll.pollKey, { maxWeight: poll.maxWeight }).encode(
+    poll.method,
+    data,
+    poll.choices.length,
+  );
+}
 
 // Mock Member for testing
 class MockMember implements IVotingAuthority {
@@ -55,14 +70,18 @@ describe('Poll with Audit Log Integration', () => {
   let voter1: MockMember;
   let voter2: MockMember;
   let pollId: Uint8Array;
-  let publicKey: PublicKey;
+  let publicKey: IPollKey<PublicKey>;
+  let pollPublicKey: PublicKey;
+  beforeAll(() => {
+    pollPublicKey = generateRandomKeysSync(512).publicKey;
+  });
 
   beforeEach(() => {
     authority = new MockMember(new Uint8Array([1, 2, 3]), {} as PublicKey);
     voter1 = new MockMember(new Uint8Array([10, 11, 12]));
     voter2 = new MockMember(new Uint8Array([20, 21, 22]));
     pollId = new Uint8Array([100, 101, 102]);
-    publicKey = { n: 123n, g: 456n } as PublicKey;
+    publicKey = paillierPollKey(pollPublicKey);
   });
 
   describe('Poll Creation Audit', () => {
@@ -89,7 +108,7 @@ describe('Poll with Audit Log Integration', () => {
         VotingMethod.Weighted,
         authority,
         publicKey,
-        1000n,
+        { maxWeight: 1000n },
       );
 
       const entries = poll.auditLog.getEntries();
@@ -109,14 +128,12 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote1: EncryptedVote = {
+      const vote1: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
-      const vote2: EncryptedVote = {
+      });
+      const vote2: EncryptedVote = ballot(poll, {
         choiceIndex: 1,
-        encrypted: [789n, 101n],
-      };
+      });
 
       poll.vote(voter1, vote1);
       poll.vote(voter2, vote2);
@@ -136,10 +153,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
 
@@ -160,10 +176,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
       poll.vote(voter2, vote);
@@ -182,10 +197,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
       poll.close();
@@ -205,10 +219,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
       poll.vote(voter2, vote);
@@ -230,10 +243,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n, 789n],
-      };
+      });
 
       // Cast multiple votes
       poll.vote(voter1, vote);
@@ -276,10 +288,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
       poll.close();
@@ -321,10 +332,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
 
@@ -350,10 +360,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choices: [0, 2],
-        encrypted: [123n, 0n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
 
@@ -369,14 +378,13 @@ describe('Poll with Audit Log Integration', () => {
         VotingMethod.Weighted,
         authority,
         publicKey,
-        1000n,
+        { maxWeight: 1000n },
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
         weight: 500n,
-        encrypted: [123n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
 
@@ -395,10 +403,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         rankings: [1, 0, 2],
-        encrypted: [123n, 456n, 789n],
-      };
+      });
 
       poll.vote(voter1, vote);
 
@@ -418,10 +425,9 @@ describe('Poll with Audit Log Integration', () => {
         publicKey,
       );
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
+      });
 
       poll.vote(voter1, vote);
 
@@ -444,10 +450,9 @@ describe('Poll with Audit Log Integration', () => {
 
       poll.close();
 
-      const vote: EncryptedVote = {
+      const vote: EncryptedVote = ballot(poll, {
         choiceIndex: 0,
-        encrypted: [123n, 456n],
-      };
+      });
 
       // Attempt vote on closed poll
       expect(() => poll.vote(voter1, vote)).toThrow('Poll is closed');

@@ -10,6 +10,10 @@
 
 import type { PublicKey } from 'paillier-bigint';
 import type { PlatformID } from '../interfaces/platform.js';
+import {
+  paillierPollKey,
+  paillierTallySums,
+} from '../suites/paillier-suite.js';
 import { NationalAggregator } from '../hierarchical-aggregator.js';
 import type { JurisdictionConfig } from '../interfaces/jurisdiction-config.js';
 import { CeremonyStatus } from './enumerations/ceremony-status.js';
@@ -64,7 +68,7 @@ export class ThresholdNationalAggregator<TID extends PlatformID = Uint8Array>
     pollId: TID,
     tallyFeed?: IPublicTallyFeed<TID>,
   ) {
-    super(config, publicKey);
+    super(config, paillierPollKey(publicKey));
     this._thresholdConfig = thresholdConfig;
     this._tallyFeed = tallyFeed;
     this._choices = choices;
@@ -76,7 +80,7 @@ export class ThresholdNationalAggregator<TID extends PlatformID = Uint8Array>
    */
   getEncryptedTally(): bigint[] {
     const tally = this.getTally();
-    return [...tally.encryptedTallies];
+    return paillierTallySums(tally);
   }
 
   /**

@@ -11,6 +11,9 @@
 
 import type { PublicKey } from 'paillier-bigint';
 import type { PlatformID } from '../interfaces/platform.js';
+import { BallotSuiteId } from '../suites/ballot-suite-id.js';
+import { BallotSuiteError, BallotSuiteErrorType } from '../suites/errors.js';
+import { paillierTallySums } from '../suites/paillier-suite.js';
 import { PrecinctAggregator } from '../hierarchical-aggregator.js';
 import type { ICheckpointManager } from '../interfaces/checkpoint-manager.js';
 import type { JurisdictionConfig } from '../interfaces/jurisdiction-config.js';
@@ -65,6 +68,12 @@ export class ThresholdPrecinctAggregator<TID extends PlatformID = Uint8Array>
     checkpointMgr?: ICheckpointManager<TID>,
   ) {
     super(poll, config, logger, checkpointMgr);
+    if (poll.ballotSuite !== BallotSuiteId.Paillier) {
+      throw new BallotSuiteError(
+        BallotSuiteErrorType.WrongSuite,
+        'threshold Paillier aggregation needs a Paillier poll',
+      );
+    }
     this._publicKey = publicKey;
     this._thresholdConfig = thresholdConfig;
     this._tallyFeed = tallyFeed;
@@ -86,7 +95,7 @@ export class ThresholdPrecinctAggregator<TID extends PlatformID = Uint8Array>
    */
   getEncryptedTally(): bigint[] {
     const tally = this.getTally();
-    return [...tally.encryptedTallies];
+    return paillierTallySums(tally);
   }
 
   /**

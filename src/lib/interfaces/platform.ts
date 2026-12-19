@@ -56,9 +56,12 @@ export interface IVotingAuthority<
 > extends IVotingVoter<TID> {
   /** ID provider that converts `TID` to bytes */
   readonly idProvider: IVotingIdProvider<TID>;
-  /** Paillier public voting key, if loaded */
+  /**
+   * Paillier public voting key derived for the member, if loaded. Not used
+   * as a poll key in 2.0.0: polls take a per-poll key (generatePaillierPollKeys).
+   */
   readonly votingPublicKey?: PublicKey;
-  /** Paillier private voting key, if loaded */
+  /** Paillier private voting key of the member, if loaded. Not a poll key. */
   readonly votingPrivateKey?: PrivateKey;
   /** Sign data with the authority's signing key */
   sign(data: Uint8Array): TSignature;

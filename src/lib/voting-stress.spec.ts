@@ -9,6 +9,8 @@ import type { IVotingAuthority } from './interfaces/platform.js';
 import { VoteEncoder } from './encoder.js';
 import { PollFactory } from './factory.js';
 import { PollTallier } from './tallier.js';
+import type { IPollKey } from './suites/ballot-suite.js';
+import { paillierPollKey } from './suites/paillier-suite.js';
 
 // Mock Member for testing
 class MockMember implements IVotingAuthority {
@@ -57,10 +59,14 @@ function createMockMember(id: number, keyPair?: KeyPair): MockMember {
 
 describe('Voting System - Stress & Security Tests', () => {
   let sharedKeyPair: KeyPair;
+  let pollKeys: KeyPair;
+  let pollKey: IPollKey<unknown>;
 
   beforeAll(() => {
     // Generate keys ONCE for all tests - this is the major bottleneck
     sharedKeyPair = generateKeyPair(512); // Use 512-bit for faster tests
+    pollKeys = sharedKeyPair;
+    pollKey = paillierPollKey(pollKeys.publicKey);
   });
   describe('Large Scale Tests', () => {
     test('should handle 1000 voters', () => {
@@ -68,8 +74,8 @@ describe('Voting System - Stress & Security Tests', () => {
       const voters = Array.from({ length: 1000 }, (_, i) =>
         createMockMember(i + 1, sharedKeyPair),
       );
-      const poll = PollFactory.createPlurality(['A', 'B', 'C'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createPlurality(['A', 'B', 'C'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       // Cast 1000 votes
       voters.forEach((voter, i) => {
@@ -79,8 +85,8 @@ describe('Voting System - Stress & Security Tests', () => {
       poll.close();
       const tallier = new PollTallier(
         authority,
-        authority.votingPrivateKey,
-        authority.votingPublicKey,
+        pollKeys.privateKey,
+        pollKeys.publicKey,
       );
       const results = tallier.tally(poll);
 
@@ -96,8 +102,8 @@ describe('Voting System - Stress & Security Tests', () => {
         createMockMember(i + 1, sharedKeyPair),
       );
       const choices = Array.from({ length: 100 }, (_, i) => `Choice ${i}`);
-      const poll = PollFactory.createPlurality(choices, authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       voters.forEach((voter, i) => {
         poll.vote(voter, encoder.encodePlurality(i % 100, 100));
@@ -106,8 +112,8 @@ describe('Voting System - Stress & Security Tests', () => {
       poll.close();
       const tallier = new PollTallier(
         authority,
-        authority.votingPrivateKey,
-        authority.votingPublicKey,
+        pollKeys.privateKey,
+        pollKeys.publicKey,
       );
       const results = tallier.tally(poll);
 
@@ -120,8 +126,8 @@ describe('Voting System - Stress & Security Tests', () => {
     test('should prevent vote manipulation by modifying encrypted votes', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       poll.vote(voter, encoder.encodePlurality(0, 2));
 
@@ -131,19 +137,19 @@ describe('Voting System - Stress & Security Tests', () => {
 
       // Votes are readonly - cannot be modified
       expect(() => {
-        (encryptedVotes as Map<string, readonly bigint[]>).clear();
+        (encryptedVotes as Map<string, unknown>).clear();
       }).toThrow();
     });
 
     test('should prevent tallying before poll closes', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
       const tallier = new PollTallier(
         authority,
-        authority.votingPrivateKey,
-        authority.votingPublicKey,
+        pollKeys.privateKey,
+        pollKeys.publicKey,
       );
 
       poll.vote(voter, encoder.encodePlurality(0, 2));
@@ -155,7 +161,7 @@ describe('Voting System - Stress & Security Tests', () => {
 
     test('should prevent double closing', () => {
       const authority = createMockMember(0, sharedKeyPair);
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
 
       poll.close();
 
@@ -167,8 +173,8 @@ describe('Voting System - Stress & Security Tests', () => {
     test('should reject invalid choice indices', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
-      const poll = PollFactory.createPlurality(['A', 'B'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       expect(() => {
         poll.vote(voter, encoder.encodePlurality(-1, 2));
@@ -182,8 +188,8 @@ describe('Voting System - Stress & Security Tests', () => {
     test('should reject duplicate rankings in RCV', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
-      const poll = PollFactory.createRankedChoice(['A', 'B', 'C'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createRankedChoice(['A', 'B', 'C'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       expect(() => {
         poll.vote(voter, encoder.encodeRankedChoice([0, 1, 0], 3));
@@ -193,8 +199,8 @@ describe('Voting System - Stress & Security Tests', () => {
     test('should reject negative weights', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
-      const poll = PollFactory.createWeighted(['A', 'B'], authority, 1000n);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createWeighted(['A', 'B'], authority, 1000n, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       expect(() => {
         poll.vote(voter, encoder.encodeWeighted(0, -10n, 2));
@@ -204,8 +210,8 @@ describe('Voting System - Stress & Security Tests', () => {
     test('should reject zero weights', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
-      const poll = PollFactory.createWeighted(['A', 'B'], authority, 1000n);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createWeighted(['A', 'B'], authority, 1000n, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       expect(() => {
         poll.vote(voter, encoder.encodeWeighted(0, 0n, 2));
@@ -219,8 +225,8 @@ describe('Voting System - Stress & Security Tests', () => {
       const voters = Array.from({ length: 100 }, (_, i) =>
         createMockMember(i + 1, sharedKeyPair),
       );
-      const poll = PollFactory.createPlurality(['A', 'B', 'C'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createPlurality(['A', 'B', 'C'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       voters.forEach((voter, i) => {
         poll.vote(voter, encoder.encodePlurality(i % 3, 3));
@@ -229,8 +235,8 @@ describe('Voting System - Stress & Security Tests', () => {
       poll.close();
       const tallier = new PollTallier(
         authority,
-        authority.votingPrivateKey,
-        authority.votingPublicKey,
+        pollKeys.privateKey,
+        pollKeys.publicKey,
       );
       const results = tallier.tally(poll);
 
@@ -243,8 +249,8 @@ describe('Voting System - Stress & Security Tests', () => {
       const voters = Array.from({ length: 10 }, (_, i) =>
         createMockMember(i + 1, sharedKeyPair),
       );
-      const poll = PollFactory.createApproval(['A', 'B', 'C'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createApproval(['A', 'B', 'C'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       // Each voter approves all 3
       voters.forEach((voter) => {
@@ -254,8 +260,8 @@ describe('Voting System - Stress & Security Tests', () => {
       poll.close();
       const tallier = new PollTallier(
         authority,
-        authority.votingPrivateKey,
-        authority.votingPublicKey,
+        pollKeys.privateKey,
+        pollKeys.publicKey,
       );
       const results = tallier.tally(poll);
 
@@ -267,8 +273,8 @@ describe('Voting System - Stress & Security Tests', () => {
     test('borda: points distributed correctly', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
-      const poll = PollFactory.createBorda(['A', 'B', 'C'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createBorda(['A', 'B', 'C'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       // Ranking: A > B > C should give A=3, B=2, C=1
       poll.vote(voter, encoder.encodeBorda([0, 1, 2], 3));
@@ -276,8 +282,8 @@ describe('Voting System - Stress & Security Tests', () => {
       poll.close();
       const tallier = new PollTallier(
         authority,
-        authority.votingPrivateKey,
-        authority.votingPublicKey,
+        pollKeys.privateKey,
+        pollKeys.publicKey,
       );
       const results = tallier.tally(poll);
 
@@ -291,8 +297,8 @@ describe('Voting System - Stress & Security Tests', () => {
       const voters = Array.from({ length: 10 }, (_, i) =>
         createMockMember(i + 1, sharedKeyPair),
       );
-      const poll = PollFactory.createRankedChoice(['A', 'B', 'C'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createRankedChoice(['A', 'B', 'C'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       // A: 4, B: 3, C: 3 first round
       // B eliminated (higher index breaks ties), votes transfer
@@ -309,8 +315,8 @@ describe('Voting System - Stress & Security Tests', () => {
       poll.close();
       const tallier = new PollTallier(
         authority,
-        authority.votingPrivateKey,
-        authority.votingPublicKey,
+        pollKeys.privateKey,
+        pollKeys.publicKey,
       );
       const results = tallier.tally(poll);
 
@@ -328,8 +334,8 @@ describe('Voting System - Stress & Security Tests', () => {
 
       // Run poll twice with identical votes
       const runPoll = () => {
-        const poll = PollFactory.createPlurality(['A', 'B'], authority);
-        const encoder = new VoteEncoder(authority.votingPublicKey);
+        const poll = PollFactory.createPlurality(['A', 'B'], authority, { pollKey: pollKey });
+        const encoder = new VoteEncoder(pollKey);
 
         voters.forEach((voter, i) => {
           poll.vote(voter, encoder.encodePlurality(i % 2, 2));
@@ -338,8 +344,8 @@ describe('Voting System - Stress & Security Tests', () => {
         poll.close();
         const tallier = new PollTallier(
           authority,
-          authority.votingPrivateKey,
-          authority.votingPublicKey,
+          pollKeys.privateKey,
+          pollKeys.publicKey,
         );
         return tallier.tally(poll);
       };
@@ -357,16 +363,16 @@ describe('Voting System - Stress & Security Tests', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
       const maxWeight = 2n ** 32n;
-      const poll = PollFactory.createWeighted(['A', 'B'], authority, maxWeight);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createWeighted(['A', 'B'], authority, maxWeight, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       poll.vote(voter, encoder.encodeWeighted(0, maxWeight, 2));
       poll.close();
 
       const tallier = new PollTallier(
         authority,
-        authority.votingPrivateKey,
-        authority.votingPublicKey,
+        pollKeys.privateKey,
+        pollKeys.publicKey,
       );
       const results = tallier.tally(poll);
 
@@ -376,8 +382,8 @@ describe('Voting System - Stress & Security Tests', () => {
     test('should handle empty rankings in RCV', () => {
       const authority = createMockMember(0, sharedKeyPair);
       const voter = createMockMember(1, sharedKeyPair);
-      const poll = PollFactory.createRankedChoice(['A', 'B', 'C'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey);
+      const poll = PollFactory.createRankedChoice(['A', 'B', 'C'], authority, { pollKey: pollKey });
+      const encoder = new VoteEncoder(pollKey);
 
       expect(() => {
         poll.vote(voter, encoder.encodeRankedChoice([], 3));

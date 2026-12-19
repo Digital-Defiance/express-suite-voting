@@ -13,7 +13,6 @@ export type * from './encrypted-vote.js';
 export type * from './event-log-entry.js';
 export type * from './event-logger.js';
 export type * from './jurisdiction-config.js';
-export type * from './plaintext-vote.js';
 export type * from './poll-configuration.js';
 export type * from './poll-results.js';
 export type * from './poll-tallier.js';

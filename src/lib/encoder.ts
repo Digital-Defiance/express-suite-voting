@@ -1,58 +1,108 @@
 /**
- * Vote Encoder - Encrypts votes using Paillier homomorphic encryption
- * Browser compatible
+ * Vote Encoder - builds per-choice counters and encrypts them under the
+ * poll key's ballot suite. Browser compatible.
+ *
+ * The encoder is the only place that sees a vote's plaintext, so it checks
+ * the plaintext (choice range, duplicate rankings, weight bounds) before
+ * encrypting.
  */
-import type { PublicKey } from 'paillier-bigint';
-import { PlatformID } from './interfaces/platform.js';
 import { VotingMethod } from './enumerations/index.js';
-import type { EncryptedVote } from './interfaces/index.js';
+import type { EncryptedVote, IVoteEncoder } from './interfaces/index.js';
+import type { IPollKey } from './suites/ballot-suite.js';
 
-export class VoteEncoder<TID extends PlatformID = Uint8Array> {
-  constructor(private readonly votingPublicKey: PublicKey) {}
+/** Options for {@link VoteEncoder}. */
+export interface VoteEncoderOptions {
+  /** Largest weight one ballot may carry (Weighted, Quadratic). */
+  maxWeight?: bigint;
+}
+
+export class VoteEncoder implements IVoteEncoder {
+  constructor(
+    private readonly pollKey: IPollKey<unknown>,
+    private readonly options: VoteEncoderOptions = {},
+  ) {
+    if (!pollKey?.suite) {
+      throw new Error(
+        'VoteEncoder requires a per-poll key (see generatePaillierPollKeys)',
+      );
+    }
+  }
+
+  private seal(
+    method: VotingMethod,
+    counters: readonly bigint[],
+  ): EncryptedVote {
+    const plan = this.pollKey.suite.planEncoding({
+      method,
+      choiceCount: counters.length,
+      maxWeight: this.options.maxWeight,
+    });
+    return this.pollKey.suite.encrypt(this.pollKey.publicKey, plan, counters);
+  }
+
+  private checkChoice(choiceIndex: number, choiceCount: number): void {
+    if (
+      !Number.isInteger(choiceIndex) ||
+      choiceIndex < 0 ||
+      choiceIndex >= choiceCount
+    ) {
+      throw new Error('Invalid choice');
+    }
+  }
+
+  private checkWeight(weight: bigint): void {
+    if (typeof weight !== 'bigint' || weight <= 0n) {
+      throw new Error('Weight must be positive');
+    }
+    if (this.options.maxWeight !== undefined && weight > this.options.maxWeight) {
+      throw new Error('Weight exceeds maximum');
+    }
+  }
+
+  private checkRankings(rankings: number[], choiceCount: number): void {
+    if (!rankings?.length) throw new Error('Rankings required');
+    const seen = new Set<number>();
+    for (const r of rankings) {
+      this.checkChoice(r, choiceCount);
+      if (seen.has(r)) throw new Error('Duplicate ranking');
+      seen.add(r);
+    }
+  }
+
+  private oneHot(
+    choiceIndex: number,
+    value: bigint,
+    choiceCount: number,
+  ): bigint[] {
+    this.checkChoice(choiceIndex, choiceCount);
+    return Array.from({ length: choiceCount }, (_, i) =>
+      i === choiceIndex ? value : 0n,
+    );
+  }
 
   /**
    * Encode a plurality vote (single choice)
    */
-  encodePlurality(
-    choiceIndex: number,
-    choiceCount: number,
-  ): EncryptedVote<TID> {
-    const encrypted: bigint[] = [];
-
-    for (let i = 0; i < choiceCount; i++) {
-      // Only encrypt 1 for selected choice, 0 for others
-      encrypted.push(
-        i === choiceIndex
-          ? this.votingPublicKey.encrypt(1n)
-          : this.votingPublicKey.encrypt(0n),
-      );
-    }
-
-    return {
-      choiceIndex,
-      encrypted,
-    };
+  encodePlurality(choiceIndex: number, choiceCount: number): EncryptedVote {
+    return this.seal(
+      VotingMethod.Plurality,
+      this.oneHot(choiceIndex, 1n, choiceCount),
+    );
   }
 
   /**
    * Encode an approval vote (multiple choices)
    */
-  encodeApproval(choices: number[], choiceCount: number): EncryptedVote<TID> {
+  encodeApproval(choices: number[], choiceCount: number): EncryptedVote {
+    if (!choices?.length) throw new Error('Choices required');
+    for (const c of choices) this.checkChoice(c, choiceCount);
     const choiceSet = new Set(choices);
-    const encrypted: bigint[] = [];
-
-    for (let i = 0; i < choiceCount; i++) {
-      encrypted.push(
-        choiceSet.has(i)
-          ? this.votingPublicKey.encrypt(1n)
-          : this.votingPublicKey.encrypt(0n),
-      );
-    }
-
-    return {
-      choices,
-      encrypted,
-    };
+    return this.seal(
+      VotingMethod.Approval,
+      Array.from({ length: choiceCount }, (_, i) =>
+        choiceSet.has(i) ? 1n : 0n,
+      ),
+    );
   }
 
   /**
@@ -62,79 +112,39 @@ export class VoteEncoder<TID extends PlatformID = Uint8Array> {
     choiceIndex: number,
     weight: bigint,
     choiceCount: number,
-  ): EncryptedVote<TID> {
-    const encrypted: bigint[] = [];
-
-    for (let i = 0; i < choiceCount; i++) {
-      encrypted.push(
-        i === choiceIndex
-          ? this.votingPublicKey.encrypt(weight)
-          : this.votingPublicKey.encrypt(0n),
-      );
-    }
-
-    return {
-      choiceIndex,
-      weight,
-      encrypted,
-    };
+  ): EncryptedVote {
+    this.checkWeight(weight);
+    return this.seal(
+      VotingMethod.Weighted,
+      this.oneHot(choiceIndex, weight, choiceCount),
+    );
   }
 
   /**
    * Encode a Borda count vote (ranked with points)
    * First choice gets N points, second gets N-1, etc.
    */
-  encodeBorda(rankings: number[], choiceCount: number): EncryptedVote<TID> {
-    const encrypted: bigint[] = new Array(choiceCount) as bigint[];
+  encodeBorda(rankings: number[], choiceCount: number): EncryptedVote {
+    this.checkRankings(rankings, choiceCount);
+    const counters = new Array<bigint>(choiceCount).fill(0n);
     const points = BigInt(rankings.length);
-
-    // Initialize all to 0
-    for (let i = 0; i < choiceCount; i++) {
-      encrypted[i] = this.votingPublicKey.encrypt(0n) as bigint;
-    }
-
-    // Assign points based on ranking
-    for (let rank = 0; rank < rankings.length; rank++) {
-      const choiceIndex = rankings[rank];
-      const choicePoints = points - BigInt(rank);
-      encrypted[choiceIndex] = this.votingPublicKey.encrypt(
-        choicePoints,
-      ) as bigint;
-    }
-
-    return {
-      rankings,
-      encrypted,
-    };
+    rankings.forEach((choiceIndex, rank) => {
+      counters[choiceIndex] = points - BigInt(rank);
+    });
+    return this.seal(VotingMethod.Borda, counters);
   }
 
   /**
    * Encode a ranked choice vote (for IRV/STV)
-   * Stores ranking order, not points
+   * Stores rank position (1-indexed, 0 means not ranked), not points
    */
-  encodeRankedChoice(
-    rankings: number[],
-    choiceCount: number,
-  ): EncryptedVote<TID> {
-    const encrypted: bigint[] = new Array(choiceCount) as bigint[];
-
-    // Initialize all to 0 (not ranked)
-    for (let i = 0; i < choiceCount; i++) {
-      encrypted[i] = this.votingPublicKey.encrypt(0n) as bigint;
-    }
-
-    // Store rank position (1-indexed, 0 means not ranked)
-    for (let rank = 0; rank < rankings.length; rank++) {
-      const choiceIndex = rankings[rank];
-      encrypted[choiceIndex] = this.votingPublicKey.encrypt(
-        BigInt(rank + 1),
-      ) as bigint;
-    }
-
-    return {
-      rankings,
-      encrypted,
-    };
+  encodeRankedChoice(rankings: number[], choiceCount: number): EncryptedVote {
+    this.checkRankings(rankings, choiceCount);
+    const counters = new Array<bigint>(choiceCount).fill(0n);
+    rankings.forEach((choiceIndex, rank) => {
+      counters[choiceIndex] = BigInt(rank + 1);
+    });
+    return this.seal(VotingMethod.RankedChoice, counters);
   }
 
   /**
@@ -149,58 +159,50 @@ export class VoteEncoder<TID extends PlatformID = Uint8Array> {
       weight?: bigint;
     },
     choiceCount: number,
-  ): EncryptedVote<TID> {
+  ): EncryptedVote {
     switch (method) {
       case VotingMethod.Plurality:
         if (data.choiceIndex === undefined) throw new Error('Choice required');
         return this.encodePlurality(data.choiceIndex, choiceCount);
-
       case VotingMethod.Approval:
         if (!data.choices) throw new Error('Choices required');
         return this.encodeApproval(data.choices, choiceCount);
-
       case VotingMethod.Weighted:
-        if (data.choiceIndex === undefined || !data.weight) {
+        if (data.choiceIndex === undefined || data.weight === undefined) {
           throw new Error('Choice and weight required');
         }
         return this.encodeWeighted(data.choiceIndex, data.weight, choiceCount);
-
       case VotingMethod.Borda:
         if (!data.rankings) throw new Error('Rankings required');
         return this.encodeBorda(data.rankings, choiceCount);
-
       case VotingMethod.RankedChoice:
         if (!data.rankings) throw new Error('Rankings required');
         return this.encodeRankedChoice(data.rankings, choiceCount);
-
       case VotingMethod.Quadratic:
-        if (data.choiceIndex === undefined || !data.weight) {
+        if (data.choiceIndex === undefined || data.weight === undefined) {
           throw new Error('Choice and weight required');
         }
-        return this.encodeWeighted(data.choiceIndex, data.weight, choiceCount);
-
+        this.checkWeight(data.weight);
+        return this.seal(
+          VotingMethod.Quadratic,
+          this.oneHot(data.choiceIndex, data.weight, choiceCount),
+        );
       case VotingMethod.Consensus:
         if (data.choiceIndex === undefined) throw new Error('Choice required');
-        return this.encodePlurality(data.choiceIndex, choiceCount);
-
+        return this.seal(
+          VotingMethod.Consensus,
+          this.oneHot(data.choiceIndex, 1n, choiceCount),
+        );
       case VotingMethod.ConsentBased: {
         if (data.choiceIndex === undefined) throw new Error('Choice required');
-        // Encode: 1 = support, 0 = neutral, -1 = strong objection
-        const encrypted: bigint[] = [];
-        for (let i = 0; i < choiceCount; i++) {
-          encrypted.push(
-            i === data.choiceIndex
-              ? this.votingPublicKey.encrypt(data.weight || 1n)
-              : this.votingPublicKey.encrypt(0n),
-          );
-        }
-        return {
-          choiceIndex: data.choiceIndex,
-          weight: data.weight,
-          encrypted,
-        };
+        // 1 = support, 0 = neutral, -1 = strong objection. Negative values
+        // are encoded by the suite (Paillier: mod n).
+        const value = data.weight || 1n;
+        return this.seal(
+          VotingMethod.ConsentBased,
+          this.oneHot(data.choiceIndex, value, choiceCount),
+        );
       }
-
       default:
         throw new Error('Unknown voting method');
     }

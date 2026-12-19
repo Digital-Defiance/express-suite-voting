@@ -7,10 +7,29 @@ import { JurisdictionLevel } from '../lib/enumerations/index.js';
 import type {
   JurisdictionConfig,
   AggregatedTally,
+  EncryptedVote,
 } from '../lib/interfaces/index.js';
+import { BallotSuiteId } from '../lib/suites/ballot-suite-id.js';
+import type { PaillierTally } from '../lib/suites/paillier-suite.js';
+// The logger stores records as opaque bytes: each bigint becomes a
+// 32-byte big-endian ciphertext entry.
+function rec(xs: readonly bigint[]): EncryptedVote {
+  return {
+    ballotSuite: BallotSuiteId.Paillier,
+    ciphertexts: xs.map((x) => {
+      const out = new Uint8Array(32);
+      let v = x;
+      for (let i = 31; i >= 0; i--) {
+        out[i] = Number(v & 0xffn);
+        v >>= 8n;
+      }
+      return out;
+    }),
+  };
+}
 type ReplayedVote = {
   voterId: Uint8Array;
-  encryptedVote: bigint[];
+  encryptedVote: EncryptedVote;
   timestamp: number;
 };
 
@@ -47,7 +66,7 @@ describe('Node Persistent State', () => {
       const encryptedVote = [100n, 200n, 300n];
       const timestamp = Date.now();
 
-      await logger.appendVote(voterId, encryptedVote, timestamp);
+      await logger.appendVote(voterId, rec(encryptedVote), timestamp);
 
       expect(logger.getVoteCount()).toBe(1);
       await logger.close();
@@ -60,7 +79,7 @@ describe('Node Persistent State', () => {
       for (let i = 0; i < 10; i++) {
         const voterId = new Uint8Array([i]);
         const encryptedVote = [BigInt(i), BigInt(i * 2), BigInt(i * 3)];
-        await logger.appendVote(voterId, encryptedVote, Date.now());
+        await logger.appendVote(voterId, rec(encryptedVote), Date.now());
       }
 
       expect(logger.getVoteCount()).toBe(10);
@@ -90,7 +109,7 @@ describe('Node Persistent State', () => {
       ];
 
       for (const v of votes) {
-        await logger.appendVote(v.voterId, v.vote, v.timestamp);
+        await logger.appendVote(v.voterId, rec(v.vote), v.timestamp);
       }
       await logger.close();
 
@@ -106,7 +125,7 @@ describe('Node Persistent State', () => {
       expect(Buffer.from(replayed[0].voterId)).toEqual(
         Buffer.from(votes[0].voterId),
       );
-      expect(replayed[0].encryptedVote).toEqual(votes[0].vote);
+      expect(replayed[0].encryptedVote).toEqual(rec(votes[0].vote));
       await replayLogger.close();
     });
 
@@ -119,7 +138,7 @@ describe('Node Persistent State', () => {
         .fill(0n)
         .map((_, i) => BigInt(i));
 
-      await logger.appendVote(voterId, encryptedVote, Date.now());
+      await logger.appendVote(voterId, rec(encryptedVote), Date.now());
       expect(logger.getVoteCount()).toBe(1);
       await logger.close();
     });
@@ -129,12 +148,12 @@ describe('Node Persistent State', () => {
 
       // First instance
       const logger1 = new NodeVoteLogger(jurisdictionId, testDir);
-      await logger1.appendVote(new Uint8Array([1]), [10n], Date.now());
+      await logger1.appendVote(new Uint8Array([1]), rec([10n]), Date.now());
       await logger1.close();
 
       // Second instance
       const logger2 = new NodeVoteLogger(jurisdictionId, testDir);
-      await logger2.appendVote(new Uint8Array([2]), [20n], Date.now());
+      await logger2.appendVote(new Uint8Array([2]), rec([20n]), Date.now());
 
       expect(logger2.getVoteCount()).toBe(1); // Only counts new votes
       await logger2.close();
@@ -186,7 +205,8 @@ describe('Node Persistent State', () => {
       const tally: AggregatedTally = {
         jurisdictionId: config.id,
         level: JurisdictionLevel.Precinct,
-        encryptedTallies: [100n, 200n, 300n],
+        ballotSuite: BallotSuiteId.Paillier,
+        tally: { sums: [100n, 200n, 300n], ballots: 1 },
         voterCount: 10,
         timestamp: Date.now(),
       };
@@ -208,7 +228,8 @@ describe('Node Persistent State', () => {
       const tally: AggregatedTally = {
         jurisdictionId: config.id,
         level: JurisdictionLevel.Precinct,
-        encryptedTallies: [100n, 200n, 300n],
+        ballotSuite: BallotSuiteId.Paillier,
+        tally: { sums: [100n, 200n, 300n], ballots: 1 },
         voterCount: 10,
         timestamp: Date.now(),
       };
@@ -218,7 +239,7 @@ describe('Node Persistent State', () => {
       const loaded = await manager.loadLatestCheckpoint();
       expect(loaded).not.toBeNull();
       expect(loaded!.tally.voterCount).toBe(10);
-      expect(loaded!.tally.encryptedTallies).toEqual([100n, 200n, 300n]);
+      expect((loaded!.tally.tally as PaillierTally).sums).toEqual([100n, 200n, 300n]);
     });
 
     it('should return null if no checkpoints', async () => {
@@ -245,7 +266,8 @@ describe('Node Persistent State', () => {
         const tally: AggregatedTally = {
           jurisdictionId: config.id,
           level: JurisdictionLevel.Precinct,
-          encryptedTallies: [BigInt(i * 100)],
+          ballotSuite: BallotSuiteId.Paillier,
+        tally: { sums: [BigInt(i * 100)], ballots: 1 },
           voterCount: i * 10,
           timestamp: Date.now(),
         };
@@ -269,7 +291,8 @@ describe('Node Persistent State', () => {
         const tally: AggregatedTally = {
           jurisdictionId: config.id,
           level: JurisdictionLevel.Precinct,
-          encryptedTallies: [BigInt(i)],
+          ballotSuite: BallotSuiteId.Paillier,
+        tally: { sums: [BigInt(i)], ballots: 1 },
           voterCount: i,
           timestamp: Date.now(),
         };
@@ -295,7 +318,8 @@ describe('Node Persistent State', () => {
       const tally: AggregatedTally = {
         jurisdictionId: config.id,
         level: JurisdictionLevel.Precinct,
-        encryptedTallies: [largeBigInt],
+        ballotSuite: BallotSuiteId.Paillier,
+        tally: { sums: [largeBigInt], ballots: 1 },
         voterCount: 1,
         timestamp: Date.now(),
       };
@@ -303,7 +327,7 @@ describe('Node Persistent State', () => {
       await manager.saveCheckpoint(tally);
       const loaded = await manager.loadLatestCheckpoint();
 
-      expect(loaded!.tally.encryptedTallies[0]).toBe(largeBigInt);
+      expect((loaded!.tally.tally as PaillierTally).sums[0]).toBe(largeBigInt);
     });
 
     it('should return empty list if no checkpoints', async () => {
@@ -329,7 +353,8 @@ describe('Node Persistent State', () => {
       const tally: AggregatedTally = {
         jurisdictionId: config.id,
         level: JurisdictionLevel.Precinct,
-        encryptedTallies: [100n],
+        ballotSuite: BallotSuiteId.Paillier,
+        tally: { sums: [100n], ballots: 1 },
         voterCount: 50,
         timestamp: Date.now(),
       };
@@ -357,13 +382,14 @@ describe('Node Persistent State', () => {
 
       // Simulate voting with checkpoints
       for (let i = 0; i < 25; i++) {
-        await logger.appendVote(new Uint8Array([i]), [BigInt(i)], Date.now());
+        await logger.appendVote(new Uint8Array([i]), rec([BigInt(i)]), Date.now());
 
         if ((i + 1) % 10 === 0) {
           const tally: AggregatedTally = {
             jurisdictionId,
             level: JurisdictionLevel.Precinct,
-            encryptedTallies: [BigInt(i + 1)],
+            ballotSuite: BallotSuiteId.Paillier,
+        tally: { sums: [BigInt(i + 1)], ballots: 1 },
             voterCount: i + 1,
             timestamp: Date.now(),
           };

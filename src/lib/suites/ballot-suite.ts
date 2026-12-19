@@ -1,0 +1,106 @@
+/**
+ * Ballot suite interface (R20: ballot-suite agility).
+ *
+ * A suite encrypts ballots, parses and checks ballot records at the trust
+ * boundary, and (for homomorphic suites) adds ballots into tallies.
+ * Decryption is not part of the interface: each suite has its own tallier,
+ * because key handling differs (Paillier is synchronous, Lantern needs an
+ * asynchronous decryption ledger).
+ */
+import type { VotingMethod } from '../enumerations/voting-method.js';
+import type { EncryptedVote } from '../interfaces/encrypted-vote.js';
+import type { BallotSuiteId } from './ballot-suite-id.js';
+
+/** How a poll's choices map onto a suite's ciphertexts. */
+export interface BallotEncodingPlan {
+  readonly ballotSuite: BallotSuiteId;
+  readonly method: VotingMethod;
+  readonly choiceCount: number;
+  /** Number of ciphertexts in each ballot record. */
+  readonly ciphertextsPerBallot: number;
+  /**
+   * `paillier`: one ciphertext per choice. `slots` / `counters`: Lantern
+   * packing (single slots or two-slot counters).
+   */
+  readonly mode: 'paillier' | 'slots' | 'counters';
+  /** Largest value a single ballot may put in one counter. */
+  readonly perCounterCap: bigint;
+}
+
+/** What a suite needs to know about a poll to accept or refuse it. */
+export interface PollSuiteCheck {
+  readonly method: VotingMethod;
+  readonly choiceCount: number;
+  /** The poll is marked for a real (binding) election. */
+  readonly realElection?: boolean;
+  /** Largest weight one ballot may carry (Weighted). */
+  readonly maxWeight?: bigint;
+  /** Largest number of ballots the contest may count. */
+  readonly maxCountedBallots?: number;
+}
+
+/**
+ * A poll's encryption key together with the suite it belongs to. Poll keys
+ * are generated per poll; they are never the authority's member keys.
+ */
+export interface IPollKey<TPublicKey = unknown> {
+  readonly suite: IBallotSuite<TPublicKey, unknown, unknown>;
+  readonly publicKey: TPublicKey;
+}
+
+/**
+ * A ballot suite.
+ *
+ * @typeParam TPublicKey - the suite's public key type
+ * @typeParam TCiphertext - one parsed ciphertext
+ * @typeParam TTally - an encrypted running tally
+ */
+export interface IBallotSuite<TPublicKey, TCiphertext, TTally> {
+  readonly id: BallotSuiteId;
+  readonly name: string;
+  /** Experimental suites refuse polls marked as real elections. */
+  readonly experimental: boolean;
+  supportsMethod(method: VotingMethod): boolean;
+  /** Throws a BallotSuiteError when the suite refuses the poll. */
+  assertPollAllowed(check: PollSuiteCheck): void;
+  planEncoding(check: PollSuiteCheck): BallotEncodingPlan;
+  /** Encrypts one counter value per choice into a ballot record. */
+  encrypt(
+    publicKey: TPublicKey,
+    plan: BallotEncodingPlan,
+    counters: readonly bigint[],
+  ): EncryptedVote;
+  /**
+   * Parses and validates a ballot record. Throws BallotSuiteError
+   * (MalformedBallot, WrongSuite, KeyMismatch) on anything that is not a
+   * well-formed ballot for this key and plan.
+   */
+  parseBallot(
+    publicKey: TPublicKey,
+    plan: BallotEncodingPlan,
+    record: EncryptedVote,
+  ): TCiphertext[];
+  /**
+   * Checks a ballot record, including its validity proof when the suite
+   * supports proofs. Returns false instead of throwing.
+   */
+  verifyBallot(
+    publicKey: TPublicKey,
+    plan: BallotEncodingPlan,
+    record: EncryptedVote,
+    context?: Uint8Array,
+  ): boolean;
+  /** Homomorphically adds ballots into an encrypted tally. */
+  aggregate?(
+    publicKey: TPublicKey,
+    plan: BallotEncodingPlan,
+    ballots: readonly EncryptedVote[],
+  ): TTally;
+  /** Homomorphically adds encrypted tallies. */
+  combineTallies?(publicKey: TPublicKey, tallies: readonly TTally[]): TTally;
+  /**
+   * Reserved for a verifiable mix-net (ranked methods without individual
+   * decryption). Absent in the homomorphic suites.
+   */
+  mix?: never;
+}

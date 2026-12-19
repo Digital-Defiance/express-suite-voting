@@ -12,6 +12,7 @@ import {
 } from '../../src/pq.js';
 import { PollFactory } from '../../src/lib/factory.js';
 import { VoteEncoder } from '../../src/lib/encoder.js';
+import { paillierPollKey } from '../../src/lib/suites/paillier-suite.js';
 import { gcd, lcm } from '../../src/lib/paillier-keygen.js';
 import {
   bitLength,
@@ -281,8 +282,9 @@ describe('deriveVotingKeysFromPq', () => {
     });
 
     it('issues vote receipts that verify and fail when tampered with', () => {
-      const poll = PollFactory.createPlurality(['Alice', 'Bob'], authority);
-      const encoder = new VoteEncoder(authority.votingPublicKey as NonNullable<typeof authority.votingPublicKey>);
+      const pollKey = paillierPollKey(base.publicKey);
+      const poll = PollFactory.createPlurality(['Alice', 'Bob'], authority, { pollKey });
+      const encoder = new VoteEncoder(pollKey);
       const voterId = randomBytes(12);
       const voter = { id: voterId, idBytes: voterId };
       const receipt = poll.vote(voter, encoder.encodePlurality(0, 2));

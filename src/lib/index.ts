@@ -15,28 +15,62 @@
  * ```typescript
  * import { PollFactory, VoteEncoder, PollTallier } from '@digitaldefiance/express-suite-voting';
  *
+ * // Each poll gets its own random key (never a member key)
+ * const keys = await generatePaillierPollKeys();
+ * const pollKey = paillierPollKey(keys.publicKey);
+ *
  * // Authority creates poll
  * const poll = PollFactory.createRankedChoice(
  *   ['Alice', 'Bob', 'Charlie'],
- *   authority
+ *   authority,
+ *   { pollKey },
  * );
  *
  * // Voters cast votes
- * const encoder = new VoteEncoder(authority.votingPublicKey);
+ * const encoder = new VoteEncoder(pollKey);
  * const vote = encoder.encodeRankedChoice([1, 0, 2], 3);
  * const receipt = poll.vote(voter, vote);
  *
  * // Close and tally
  * poll.close();
- * const tallier = new PollTallier(authority, privateKey, publicKey);
+ * const tallier = new PollTallier(authority, keys.privateKey, keys.publicKey);
  * const results = tallier.tally(poll);
  * ```
  */
 
-export { Poll } from './poll-core.js';
+export { Poll, type PollOptions } from './poll-core.js';
 export { PollTallier } from './tallier.js';
-export { VoteEncoder } from './encoder.js';
-export { PollFactory } from './factory.js';
+export { VoteEncoder, type VoteEncoderOptions } from './encoder.js';
+export { PollFactory, type PollFactoryOptions } from './factory.js';
+export * from './method-results.js';
+// Ballot suites
+export { BallotSuiteId } from './suites/ballot-suite-id.js';
+export {
+  BallotSuiteError,
+  BallotSuiteErrorType,
+  type BallotSuiteErrorOptions,
+} from './suites/errors.js';
+export type {
+  BallotEncodingPlan,
+  IBallotSuite,
+  IPollKey,
+  PollSuiteCheck,
+} from './suites/ballot-suite.js';
+export {
+  paillierSuite,
+  paillierPollKey,
+  generatePaillierPollKeys,
+  paillierCiphertextToBytes,
+  paillierCiphertextWidth,
+  paillierTallySums,
+  type PaillierTally,
+} from './suites/paillier-suite.js';
+export {
+  ballotHash,
+  copyBallotRecord,
+  decodeBallotRecord,
+  encodeBallotRecord,
+} from './suites/record-encoding.js';
 export { VotingSecurityValidator, VOTING_SECURITY } from './security.js';
 export { ImmutableAuditLog } from './audit.js';
 export { PublicBulletinBoard } from './bulletin-board.js';

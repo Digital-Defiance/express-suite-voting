@@ -38,17 +38,24 @@ import { NodeVoteLogger, NodeCheckpointManager } from './node-persistent-state.j
 import { BatchVoteProcessor } from './persistent-state.js';
 import { TestVoterPool } from '../lib/testing/test-voter-pool.js';
 import type { EncryptedVote } from '../lib/interfaces/index.js';
+import type { KeyPair } from 'paillier-bigint';
+import type { IPollKey } from '../lib/suites/ballot-suite.js';
+import { paillierPollKey, type PaillierTally } from '../lib/suites/paillier-suite.js';
 
 describe('Complete Voting Workflows Integration Tests', () => {
   let authority: TestMember;
   let encoder: VoteEncoder;
+  let pollKeys: KeyPair;
+  let pollKey: IPollKey<unknown>;
   let testDir: string;
 
   beforeAll(async () => {
     // Initialize with smaller voter pool for faster tests
     await TestVoterPool.initialize(50);
     authority = TestVoterPool.getAuthority();
-    encoder = new VoteEncoder(authority.votingPublicKey!);
+    pollKeys = TestVoterPool.getPollKeys();
+    pollKey = paillierPollKey(pollKeys.publicKey);
+    encoder = new VoteEncoder(pollKey);
   }, 30000); // 30 second timeout
 
   beforeEach(async () => {
@@ -70,7 +77,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
         const choices = ['Alice', 'Bob', 'Charlie', 'Diana'];
 
         // 1. Create poll
-        const poll = PollFactory.createRankedChoice(choices, authority);
+        const poll = PollFactory.createRankedChoice(choices, authority, { pollKey: pollKey });
         expect(poll).toBeDefined();
 
         // 2. Set up audit log and bulletin board
@@ -107,8 +114,8 @@ describe('Complete Voting Workflows Integration Tests', () => {
           );
 
           // Verify vote is properly encrypted
-          expect(encrypted.rankings).toEqual(rankings);
-          expect(encrypted.encrypted).toHaveLength(choices.length);
+          expect(Object.keys(encrypted).sort()).toEqual(['ballotSuite', 'ciphertexts']);
+          expect(encrypted.ciphertexts).toHaveLength(choices.length);
 
           votes.push(encrypted);
 
@@ -127,7 +134,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
           });
 
           // Add to bulletin board
-          bulletinBoard.publishVote(poll.id, encrypted.encrypted, voter.id);
+          bulletinBoard.publishVote(poll.id, encrypted, voter.id);
         }
 
         // 4. Verify poll state
@@ -145,8 +152,8 @@ describe('Complete Voting Workflows Integration Tests', () => {
 
         const tallier = new PollTallier(
           authority,
-          authority.votingPrivateKey!,
-          authority.votingPublicKey!,
+          pollKeys.privateKey,
+          pollKeys.publicKey,
         );
         const results = await tallier.tally(poll);
 
@@ -186,7 +193,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
         ];
 
         // 1. Create approval poll
-        const poll = PollFactory.createApproval(choices, authority);
+        const poll = PollFactory.createApproval(choices, authority, { pollKey: pollKey });
         expect(poll).toBeDefined();
 
         // 2. Set up persistence
@@ -276,8 +283,8 @@ describe('Complete Voting Workflows Integration Tests', () => {
         poll.close();
         const tallier = new PollTallier(
           authority,
-          authority.votingPrivateKey!,
-          authority.votingPublicKey!,
+          pollKeys.privateKey,
+          pollKeys.publicKey,
         );
         const results = await tallier.tally(poll);
 
@@ -311,7 +318,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
         const maxWeight = BigInt(1000);
 
         // 1. Create weighted poll
-        const poll = PollFactory.createWeighted(choices, authority, maxWeight);
+        const poll = PollFactory.createWeighted(choices, authority, maxWeight, { pollKey: pollKey });
         expect(poll).toBeDefined();
 
         // 2. Cast weighted votes
@@ -341,8 +348,8 @@ describe('Complete Voting Workflows Integration Tests', () => {
         poll.close();
         const tallier = new PollTallier(
           authority,
-          authority.votingPrivateKey!,
-          authority.votingPublicKey!,
+          pollKeys.privateKey,
+          pollKeys.publicKey,
         );
         const results = await tallier.tally(poll);
 
@@ -393,17 +400,17 @@ describe('Complete Voting Workflows Integration Tests', () => {
         };
 
         // 2. Create poll first
-        const poll = PollFactory.createPlurality(choices, authority);
+        const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
 
         // 3. Create aggregators with poll
         const precinctAggregator = new PrecinctAggregator(poll, precinctConfig);
         const countyAggregator = new CountyAggregator(
           countyConfig,
-          authority.votingPublicKey!,
+          pollKey,
         );
         const stateAggregator = new StateAggregator(
           stateConfig,
-          authority.votingPublicKey!,
+          pollKey,
         );
 
         // 4. Conduct precinct poll
@@ -426,8 +433,8 @@ describe('Complete Voting Workflows Integration Tests', () => {
         poll.close();
         const tallier = new PollTallier(
           authority,
-          authority.votingPrivateKey!,
-          authority.votingPublicKey!,
+          pollKeys.privateKey,
+          pollKeys.publicKey,
         );
         await tallier.tally(poll);
 
@@ -446,9 +453,9 @@ describe('Complete Voting Workflows Integration Tests', () => {
         expect(stateAggregated.voterCount).toBe(voters.length);
 
         // Vote counts should be preserved through aggregation
-        expect(precinctAggregated.encryptedTallies.length).toBe(choices.length);
-        expect(countyAggregated.encryptedTallies.length).toBe(choices.length);
-        expect(stateAggregated.encryptedTallies.length).toBe(choices.length);
+        expect((precinctAggregated.tally as PaillierTally).sums.length).toBe(choices.length);
+        expect((countyAggregated.tally as PaillierTally).sums.length).toBe(choices.length);
+        expect((stateAggregated.tally as PaillierTally).sums.length).toBe(choices.length);
 
         // Verify jurisdiction metadata
         expect(precinctAggregated.jurisdictionId).toEqual(precinctConfig.id);
@@ -487,7 +494,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
         );
 
         // 2. Create poll and cast initial votes
-        const poll = PollFactory.createPlurality(choices, authority);
+        const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
         const voters = TestVoterPool.getVoters(20);
         const allVotes: EncryptedVote[] = [];
 
@@ -567,8 +574,8 @@ describe('Complete Voting Workflows Integration Tests', () => {
         poll.close();
         const tallier = new PollTallier(
           authority,
-          authority.votingPrivateKey!,
-          authority.votingPublicKey!,
+          pollKeys.privateKey,
+          pollKeys.publicKey,
         );
         const results = await tallier.tally(poll);
 
@@ -598,7 +605,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
         const eventLogger = new PollEventLogger(authority.idProvider);
 
         // 2. Create poll with audit logging
-        const poll = PollFactory.createRankedChoice(choices, authority);
+        const poll = PollFactory.createRankedChoice(choices, authority, { pollKey: pollKey });
 
         auditLog.recordPollCreated(poll.id, {
           choices,
@@ -628,7 +635,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
           });
 
           // Add to bulletin board
-          bulletinBoard.publishVote(poll.id, encrypted.encrypted, voter.id);
+          bulletinBoard.publishVote(poll.id, encrypted, voter.id);
 
           // Log event
           eventLogger.logEvent('VOTE_CAST', `Vote recorded for voter ${i}`, {
@@ -650,8 +657,8 @@ describe('Complete Voting Workflows Integration Tests', () => {
         // 5. Tally with audit
         const tallier = new PollTallier(
           authority,
-          authority.votingPrivateKey!,
-          authority.votingPublicKey!,
+          pollKeys.privateKey,
+          pollKeys.publicKey,
         );
         const results = await tallier.tally(poll);
 

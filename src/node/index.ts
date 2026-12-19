@@ -15,7 +15,6 @@ export {
   VotingPoll,
   type ECKeyPairBuffer,
   type IVotingPollCrypto,
-  type IVotingPollKeySource,
   type IVotingPollMember,
 } from './poll.js';
 export * from './threshold/index.js';

@@ -3,7 +3,11 @@
  * entry lists and a Buffer export, and adds `getVotes()`.
  */
 import { PublicBulletinBoard as CoreBulletinBoard } from '../lib/bulletin-board.js';
-import type { BulletinBoardEntry, TallyProof } from '../lib/interfaces/index.js';
+import type {
+  BulletinBoardEntry,
+  EncryptedVote,
+  TallyProof,
+} from '../lib/interfaces/index.js';
 import type { IVotingAuthority } from '../lib/interfaces/platform.js';
 
 function entryToBuffer(
@@ -26,7 +30,7 @@ export class PublicBulletinBoard extends CoreBulletinBoard<Buffer> {
 
   override publishVote(
     pollId: Buffer,
-    encryptedVote: bigint[],
+    encryptedVote: EncryptedVote,
     voterIdHash: Uint8Array,
   ): BulletinBoardEntry<Buffer> {
     return entryToBuffer(super.publishVote(pollId, encryptedVote, voterIdHash));
@@ -59,7 +63,7 @@ export class PublicBulletinBoard extends CoreBulletinBoard<Buffer> {
   /** Encrypted votes published to the board, for verification. */
   getVotes(): readonly {
     pollId: Buffer;
-    encryptedVote: bigint[];
+    encryptedVote: EncryptedVote;
     voterIdHash: Buffer;
   }[] {
     return this.getAllEntries().map((entry) => ({

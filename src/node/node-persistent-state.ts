@@ -13,8 +13,13 @@ import type {
   StateSnapshot,
   CheckpointMetadata,
   AggregatedTally,
+  EncryptedVote,
   JurisdictionConfig,
 } from '../lib/interfaces/index.js';
+import {
+  decodeBallotRecord,
+  encodeBallotRecord,
+} from '../lib/suites/record-encoding.js';
 
 /**
  * Streaming vote logger with append-only disk writes
@@ -37,7 +42,7 @@ export class NodeVoteLogger<
 
   async appendVote(
     voterId: TID,
-    encryptedVote: bigint[],
+    encryptedVote: EncryptedVote,
     timestamp: number,
   ): Promise<void> {
     // Convert TID to Buffer for serialization
@@ -65,7 +70,7 @@ export class NodeVoteLogger<
 
   async *replayVotes(): AsyncGenerator<{
     voterId: TID;
-    encryptedVote: bigint[];
+    encryptedVote: EncryptedVote;
     timestamp: number;
   }> {
     try {
@@ -111,24 +116,21 @@ export class NodeVoteLogger<
 
   private serializeVote(
     voterId: Buffer,
-    encryptedVote: bigint[],
+    encryptedVote: EncryptedVote,
     timestamp: number,
   ): Buffer {
     const parts: Buffer[] = [
       Buffer.alloc(8), // timestamp
       Buffer.alloc(4), // voterId length
       voterId,
-      Buffer.alloc(4), // vote count
+      Buffer.alloc(4), // record length
     ];
 
     parts[0].writeBigUInt64BE(BigInt(timestamp), 0);
     parts[1].writeUInt32BE(voterId.length, 0);
-    parts[3].writeUInt32BE(encryptedVote.length, 0);
-
-    for (const value of encryptedVote) {
-      const hex = value.toString(16).padStart(64, '0');
-      parts.push(Buffer.from(hex, 'hex'));
-    }
+    const record = Buffer.from(encodeBallotRecord(encryptedVote));
+    parts[3].writeUInt32BE(record.length, 0);
+    parts.push(record);
 
     const totalSize = parts.reduce((sum, p) => sum + p.length, 4);
     const result = Buffer.alloc(totalSize);
@@ -145,7 +147,7 @@ export class NodeVoteLogger<
 
   private deserializeVote(entry: Buffer): {
     voterId: Buffer;
-    encryptedVote: bigint[];
+    encryptedVote: EncryptedVote;
     timestamp: number;
   } {
     let offset = 4;
@@ -158,15 +160,11 @@ export class NodeVoteLogger<
     const voterId = entry.subarray(offset, offset + voterIdLen);
     offset += voterIdLen;
 
-    const voteCount = entry.readUInt32BE(offset);
+    const recordLen = entry.readUInt32BE(offset);
     offset += 4;
-
-    const encryptedVote: bigint[] = [];
-    for (let i = 0; i < voteCount; i++) {
-      const hex = entry.subarray(offset, offset + 32).toString('hex');
-      encryptedVote.push(BigInt('0x' + hex));
-      offset += 32;
-    }
+    const { record: encryptedVote } = decodeBallotRecord(
+      entry.subarray(offset, offset + recordLen),
+    );
 
     return { voterId, encryptedVote, timestamp };
   }
@@ -273,8 +271,8 @@ export class NodeCheckpointManager<
   }
 
   private bigIntReviver(key: string, value: unknown): unknown {
-    // Handle encryptedTallies array specifically
-    if (key === 'encryptedTallies' && Array.isArray(value)) {
+    // Paillier tally sums are bigints
+    if (key === 'sums' && Array.isArray(value)) {
       return value.map((item: unknown) => {
         if (typeof item === 'string' && /^\d+$/.test(item)) {
           return BigInt(item);

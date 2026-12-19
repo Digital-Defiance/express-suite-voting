@@ -2,6 +2,7 @@
  * Bulletin board entry structure for published votes.
  */
 import type { PlatformID } from './platform.js';
+import type { EncryptedVote } from './encrypted-vote.js';
 
 export interface BulletinBoardEntry<TID extends PlatformID = Uint8Array> {
   /** Sequence number (monotonically increasing) */
@@ -10,8 +11,8 @@ export interface BulletinBoardEntry<TID extends PlatformID = Uint8Array> {
   readonly timestamp: number;
   /** Poll identifier */
   readonly pollId: TID;
-  /** Encrypted vote data */
-  readonly encryptedVote: bigint[];
+  /** Encrypted ballot record */
+  readonly encryptedVote: EncryptedVote;
   /** Hash of voter ID (anonymized) */
   readonly voterIdHash: Uint8Array;
   /** Merkle root of all entries up to this point */

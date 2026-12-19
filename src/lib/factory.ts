@@ -5,7 +5,14 @@
 import type { PlatformID } from './interfaces/platform.js';
 import type { IVotingAuthority } from './interfaces/platform.js';
 import { VotingMethod } from './enumerations/index.js';
-import { Poll } from './poll-core.js';
+import { Poll, type PollOptions } from './poll-core.js';
+import type { IPollKey } from './suites/ballot-suite.js';
+
+/** Options for {@link PollFactory}. `pollKey` is required. */
+export interface PollFactoryOptions extends PollOptions {
+  /** The poll's own key (for example paillierPollKey(generated.publicKey)). */
+  pollKey: IPollKey<unknown>;
+}
 
 export class PollFactory {
   /**
@@ -15,25 +22,17 @@ export class PollFactory {
     choices: string[],
     method: VotingMethod,
     authority: IVotingAuthority<TID>,
-    options?: {
-      maxWeight?: bigint;
-    },
+    options: PollFactoryOptions,
   ): Poll<TID> {
-    if (!authority.votingPublicKey) {
-      throw new Error('Authority must have voting public key');
+    if (!options?.pollKey) {
+      throw new Error(
+        'PollFactory requires options.pollKey: create a per-poll key with generatePaillierPollKeys() and wrap it with paillierPollKey()',
+      );
     }
-
+    const { pollKey, ...pollOptions } = options;
     // Generate poll ID using the authority's idProvider for consistency
     const id = authority.idProvider.generate() as TID;
-
-    return new Poll<TID>(
-      id,
-      choices,
-      method,
-      authority,
-      authority.votingPublicKey,
-      options?.maxWeight,
-    );
+    return new Poll<TID>(id, choices, method, authority, pollKey, pollOptions);
   }
 
   /**
@@ -42,8 +41,9 @@ export class PollFactory {
   static createPlurality<TID extends PlatformID>(
     choices: string[],
     authority: IVotingAuthority<TID>,
+    options: PollFactoryOptions,
   ): Poll<TID> {
-    return this.create(choices, VotingMethod.Plurality, authority);
+    return this.create(choices, VotingMethod.Plurality, authority, options);
   }
 
   /**
@@ -52,8 +52,9 @@ export class PollFactory {
   static createApproval<TID extends PlatformID>(
     choices: string[],
     authority: IVotingAuthority<TID>,
+    options: PollFactoryOptions,
   ): Poll<TID> {
-    return this.create(choices, VotingMethod.Approval, authority);
+    return this.create(choices, VotingMethod.Approval, authority, options);
   }
 
   /**
@@ -63,8 +64,10 @@ export class PollFactory {
     choices: string[],
     authority: IVotingAuthority<TID>,
     maxWeight: bigint,
+    options: PollFactoryOptions,
   ): Poll<TID> {
     return this.create(choices, VotingMethod.Weighted, authority, {
+      ...options,
       maxWeight,
     });
   }
@@ -75,8 +78,9 @@ export class PollFactory {
   static createBorda<TID extends PlatformID>(
     choices: string[],
     authority: IVotingAuthority<TID>,
+    options: PollFactoryOptions,
   ): Poll<TID> {
-    return this.create(choices, VotingMethod.Borda, authority);
+    return this.create(choices, VotingMethod.Borda, authority, options);
   }
 
   /**
@@ -85,7 +89,8 @@ export class PollFactory {
   static createRankedChoice<TID extends PlatformID>(
     choices: string[],
     authority: IVotingAuthority<TID>,
+    options: PollFactoryOptions,
   ): Poll<TID> {
-    return this.create(choices, VotingMethod.RankedChoice, authority);
+    return this.create(choices, VotingMethod.RankedChoice, authority, options);
   }
 }

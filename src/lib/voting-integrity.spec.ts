@@ -7,6 +7,25 @@ import { VotingMethod } from './enumerations/index.js';
 import type { EncryptedVote } from './interfaces/index.js';
 import type { AuditEntry } from './interfaces/audit-entry.js';
 import { Poll } from './poll-core.js';
+import type { KeyPair } from 'paillier-bigint';
+import { VoteEncoder } from './encoder.js';
+import type { IPollKey } from './suites/ballot-suite.js';
+import { BallotSuiteId } from './suites/ballot-suite-id.js';
+import {
+  generatePaillierPollKeys,
+  paillierPollKey,
+} from './suites/paillier-suite.js';
+// Encodes a vote for the given poll with a real Paillier encryption.
+function ballot(
+  poll: Poll<Uint8Array>,
+  data: { choiceIndex?: number; choices?: number[]; rankings?: number[]; weight?: bigint },
+): EncryptedVote {
+  return new VoteEncoder(poll.pollKey, { maxWeight: poll.maxWeight }).encode(
+    poll.method,
+    data,
+    poll.choices.length,
+  );
+}
 import { TestMember } from './testing/test-member.js';
 
 jest.setTimeout(300000);
@@ -14,10 +33,13 @@ jest.setTimeout(300000);
 describe('Voting System Integrity', () => {
   let authority: TestMember;
   let voters: TestMember[];
+  let pollKeys: KeyPair;
+  let pollKey: IPollKey<unknown>;
 
   beforeAll(async () => {
     const auth = TestMember.create('Authority');
-    await auth.deriveVotingKeys();
+    pollKeys = await generatePaillierPollKeys({ bitLength: 1024 });
+    pollKey = paillierPollKey(pollKeys.publicKey);
     authority = auth;
 
     // Create voters
@@ -34,18 +56,18 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const vote: EncryptedVote<Uint8Array> = {
+      const vote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
-        encrypted: [42n],
-      };
+        });
 
-      poll.vote(voters[0], vote);
+      poll.vote(voters[0], vote());
 
       expect(() => {
-        poll.vote(voters[0], vote);
+        poll.vote(voters[0], vote());
       }).toThrow('Already voted');
     });
 
@@ -55,15 +77,15 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       const receipts = voters.slice(0, 3).map((voter, i) => {
-        const vote: EncryptedVote<Uint8Array> = {
+        const vote = (): EncryptedVote =>
+          ballot(poll, {
           choiceIndex: i % 2,
-          encrypted: [BigInt(i)],
-        };
-        return poll.vote(voter, vote);
+          });
+        return poll.vote(voter, vote());
       });
 
       // All receipts should be unique
@@ -85,15 +107,15 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const vote: EncryptedVote<Uint8Array> = {
+      const vote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
-        encrypted: [42n],
-      };
+        });
 
-      const receipt = poll.vote(voters[0], vote);
+      const receipt = poll.vote(voters[0], vote());
       expect(poll.verifyReceipt(voters[0], receipt)).toBe(true);
     });
 
@@ -103,15 +125,15 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const vote: EncryptedVote<Uint8Array> = {
+      const vote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
-        encrypted: [42n],
-      };
+        });
 
-      const receipt = poll.vote(voters[0], vote);
+      const receipt = poll.vote(voters[0], vote());
 
       // Tamper with signature
       receipt.signature[0] ^= 0xff;
@@ -125,15 +147,15 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const vote: EncryptedVote<Uint8Array> = {
+      const vote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
-        encrypted: [42n],
-      };
+        });
 
-      const receipt = poll.vote(voters[0], vote);
+      const receipt = poll.vote(voters[0], vote());
 
       // Try to verify with different voter
       expect(poll.verifyReceipt(voters[1], receipt)).toBe(false);
@@ -147,16 +169,16 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const invalidVote: EncryptedVote<Uint8Array> = {
+      const invalidVote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 5, // Out of range
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], invalidVote);
+        poll.vote(voters[0], invalidVote());
       }).toThrow('Invalid choice');
     });
 
@@ -166,16 +188,16 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const invalidVote: EncryptedVote<Uint8Array> = {
+      const invalidVote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: -1,
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], invalidVote);
+        poll.vote(voters[0], invalidVote());
       }).toThrow('Invalid choice');
     });
 
@@ -185,17 +207,16 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const invalidVote: EncryptedVote<Uint8Array> = {
-        choiceIndex: 0,
-        encrypted: [],
-      };
-
+      const invalidVote = (): EncryptedVote => ({
+        ballotSuite: BallotSuiteId.Paillier,
+        ciphertexts: [],
+      });
       expect(() => {
-        poll.vote(voters[0], invalidVote);
-      }).toThrow('Encrypted data required');
+        poll.vote(voters[0], invalidVote());
+      }).toThrow('fewer entries');
     });
 
     it('should validate approval voting choices', () => {
@@ -204,16 +225,16 @@ describe('Voting System Integrity', () => {
         ['A', 'B', 'C', 'D'],
         VotingMethod.Approval,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const validVote: EncryptedVote<Uint8Array> = {
+      const validVote = (): EncryptedVote =>
+        ballot(poll, {
         choices: [0, 2, 3],
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], validVote);
+        poll.vote(voters[0], validVote());
       }).not.toThrow();
     });
 
@@ -223,16 +244,16 @@ describe('Voting System Integrity', () => {
         ['A', 'B', 'C', 'D'],
         VotingMethod.Approval,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const invalidVote: EncryptedVote<Uint8Array> = {
+      const invalidVote = (): EncryptedVote =>
+        ballot(poll, {
         choices: [0, 5], // 5 is out of range
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], invalidVote);
+        poll.vote(voters[0], invalidVote());
       }).toThrow('Invalid choice');
     });
 
@@ -242,18 +263,18 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Weighted,
         authority,
-        authority.votingPublicKey!,
-        100n, // Max weight
+        pollKey,
+        { maxWeight: 100n },
       );
 
-      const validVote: EncryptedVote<Uint8Array> = {
+      const validVote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
         weight: 50n,
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], validVote);
+        poll.vote(voters[0], validVote());
       }).not.toThrow();
     });
 
@@ -263,18 +284,18 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Weighted,
         authority,
-        authority.votingPublicKey!,
-        100n,
+        pollKey,
+        { maxWeight: 100n },
       );
 
-      const invalidVote: EncryptedVote<Uint8Array> = {
+      const invalidVote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
         weight: 150n, // Exceeds max
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], invalidVote);
+        poll.vote(voters[0], invalidVote());
       }).toThrow('Weight exceeds maximum');
     });
 
@@ -284,17 +305,17 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Weighted,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const zeroVote: EncryptedVote<Uint8Array> = {
+      const zeroVote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
         weight: 0n,
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], zeroVote);
+        poll.vote(voters[0], zeroVote());
       }).toThrow('Weight must be positive');
     });
 
@@ -304,16 +325,16 @@ describe('Voting System Integrity', () => {
         ['A', 'B', 'C'],
         VotingMethod.RankedChoice,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const validVote: EncryptedVote<Uint8Array> = {
+      const validVote = (): EncryptedVote =>
+        ballot(poll, {
         rankings: [2, 0, 1], // C, A, B
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], validVote);
+        poll.vote(voters[0], validVote());
       }).not.toThrow();
     });
 
@@ -323,16 +344,16 @@ describe('Voting System Integrity', () => {
         ['A', 'B', 'C'],
         VotingMethod.RankedChoice,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const invalidVote: EncryptedVote<Uint8Array> = {
+      const invalidVote = (): EncryptedVote =>
+        ballot(poll, {
         rankings: [0, 1, 0], // Duplicate 0
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], invalidVote);
+        poll.vote(voters[0], invalidVote());
       }).toThrow('Duplicate ranking');
     });
   });
@@ -344,18 +365,18 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       poll.close();
 
-      const vote: EncryptedVote<Uint8Array> = {
+      const vote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
-        encrypted: [42n],
-      };
+        });
 
       expect(() => {
-        poll.vote(voters[0], vote);
+        poll.vote(voters[0], vote());
       }).toThrow('Poll is closed');
     });
 
@@ -365,7 +386,7 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       poll.close();
@@ -381,17 +402,17 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       expect(poll.voterCount).toBe(0);
 
       voters.slice(0, 3).forEach((voter, i) => {
-        const vote: EncryptedVote<Uint8Array> = {
+        const vote = (): EncryptedVote =>
+          ballot(poll, {
           choiceIndex: i % 2,
-          encrypted: [BigInt(i)],
-        };
-        poll.vote(voter, vote);
+          });
+        poll.vote(voter, vote());
       });
 
       expect(poll.voterCount).toBe(3);
@@ -405,7 +426,7 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       const afterCreate = Date.now();
@@ -430,21 +451,21 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
-      const vote: EncryptedVote<Uint8Array> = {
+      const vote = (): EncryptedVote =>
+        ballot(poll, {
         choiceIndex: 0,
-        encrypted: [42n],
-      };
+        });
 
-      poll.vote(voters[0], vote);
+      poll.vote(voters[0], vote());
 
       const encryptedVotes = poll.getEncryptedVotes();
 
       // Should not be able to modify
       expect(() => {
-        (encryptedVotes as Map<string, readonly bigint[]>).set('key', [1n]);
+        (encryptedVotes as unknown as Map<string, unknown>).set('key', {});
       }).toThrow();
     });
 
@@ -454,15 +475,15 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       voters.slice(0, 2).forEach((voter, i) => {
-        const vote: EncryptedVote<Uint8Array> = {
+        const vote = (): EncryptedVote =>
+          ballot(poll, {
           choiceIndex: i,
-          encrypted: [BigInt(i + 1)],
-        };
-        poll.vote(voter, vote);
+          });
+        poll.vote(voter, vote());
       });
 
       const encryptedVotes = poll.getEncryptedVotes();
@@ -483,7 +504,7 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       const auditLog = poll.auditLog;
@@ -499,15 +520,15 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       voters.slice(0, 3).forEach((voter, i) => {
-        const vote: EncryptedVote<Uint8Array> = {
+        const vote = (): EncryptedVote =>
+          ballot(poll, {
           choiceIndex: i % 2,
-          encrypted: [BigInt(i)],
-        };
-        poll.vote(voter, vote);
+          });
+        poll.vote(voter, vote());
       });
 
       const auditLog = poll.auditLog;
@@ -523,7 +544,7 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       poll.close();
@@ -541,7 +562,7 @@ describe('Voting System Integrity', () => {
         ['Option A', 'Option B'],
         VotingMethod.Plurality,
         authority,
-        authority.votingPublicKey!,
+        pollKey,
       );
 
       const auditLog = poll.auditLog;
@@ -562,12 +583,12 @@ describe('Voting System Integrity', () => {
           ['Only One'],
           VotingMethod.Plurality,
           authority,
-          authority.votingPublicKey!,
+          pollKey,
         );
       }).toThrow('at least 2 choices');
     });
 
-    it('should require authority with voting keys', () => {
+    it('should not require authority member voting keys', () => {
       const noKeyAuth = TestMember.create('NoKeys');
 
       expect(() => {
@@ -576,9 +597,9 @@ describe('Voting System Integrity', () => {
           ['A', 'B'],
           VotingMethod.Plurality,
           noKeyAuth,
-          authority.votingPublicKey!,
+          pollKey,
         );
-      }).toThrow('must have voting keys');
+      }).not.toThrow();
     });
 
     it('should validate insecure voting methods', () => {
@@ -588,7 +609,7 @@ describe('Voting System Integrity', () => {
           ['A', 'B'],
           VotingMethod.Quadratic,
           authority,
-          authority.votingPublicKey!,
+          pollKey,
         );
       }).toThrow('not cryptographically secure');
     });
@@ -600,9 +621,8 @@ describe('Voting System Integrity', () => {
           ['A', 'B'],
           VotingMethod.Quadratic,
           authority,
-          authority.votingPublicKey!,
-          undefined,
-          true, // allowInsecure
+          pollKey,
+          { allowInsecure: true },
         );
       }).not.toThrow();
     });

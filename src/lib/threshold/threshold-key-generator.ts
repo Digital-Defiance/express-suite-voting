@@ -59,6 +59,11 @@ const DEFAULT_KEY_BIT_LENGTH = 2048;
  * // Distribute keyPair.keyShares to Guardians
  * // Use keyPair.publicKey for encryption
  * ```
+ *
+ * Trust model: this is a trusted dealer. The generator holds the whole
+ * private key (lambda) while it splits it into shares, and nothing enforces
+ * that the dealer forgets it afterwards. This package has no dealerless
+ * Paillier key generation (open point 3 of the voting 2.0.0 plan).
  */
 export class ThresholdKeyGenerator implements IThresholdKeyGenerator {
   /**

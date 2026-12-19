@@ -6,15 +6,23 @@ import { generateRandomKeys, type KeyPair } from 'paillier-bigint';
 import { PollTallier } from './tallier.js';
 import { VotingMethod } from './enumerations/index.js';
 import type { IPoll } from './interfaces/poll.js';
+import type { EncryptedVote } from './interfaces/encrypted-vote.js';
+import { BallotSuiteId } from './suites/ballot-suite-id.js';
+import { paillierCiphertextToBytes } from './suites/paillier-suite.js';
 
 let keys: KeyPair;
 beforeAll(async () => {
   keys = await generateRandomKeys(1024);
 });
+// Adapter for the 2.0.0 record API: a Paillier ballot record per plaintext vector.
+const rec = (xs: bigint[]): EncryptedVote => ({
+  ballotSuite: BallotSuiteId.Paillier,
+  ciphertexts: xs.map((x) => paillierCiphertextToBytes(keys.publicKey, keys.publicKey.encrypt(x))),
+});
 
 function makePoll(method: VotingMethod, choices: number, plain: bigint[][]): IPoll {
-  const votes = new Map<string, readonly bigint[]>();
-  plain.forEach((v, i) => votes.set(`voter-${i}`, v.map((x) => keys.publicKey.encrypt(x))));
+  const votes = new Map<string, EncryptedVote>();
+  plain.forEach((v, i) => votes.set(`voter-${i}`, rec(v)));
   return {
     id: new Uint8Array([1]),
     choices: Array.from({ length: choices }, (_, i) => `c${i}`),
@@ -88,7 +96,7 @@ describe('PollTallier decrypts totals, never individual ballots', () => {
   test('a ballot with too few entries is rejected', () => {
     const { tallier } = countingTallier();
     const poll = makePoll(VotingMethod.Plurality, 3, [[1n, 0n, 0n]]);
-    (poll.getEncryptedVotes() as Map<string, readonly bigint[]>).set('short', [keys.publicKey.encrypt(1n)]);
+    (poll.getEncryptedVotes() as Map<string, EncryptedVote>).set('short', rec([1n]));
     expect(() => tallier.tally(poll)).toThrow(/fewer entries/);
   });
 });

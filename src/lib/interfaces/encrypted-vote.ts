@@ -1,23 +1,17 @@
-import type { PlatformID } from './platform.js';
-import { PlaintextVote } from './plaintext-vote.js';
-
+import type { BallotSuiteId } from '../suites/ballot-suite-id.js';
 /**
- * Encrypted vote data using Paillier homomorphic encryption.
- * Structure varies by voting method.
+ * An encrypted ballot record.
+ *
+ * The record carries only ciphertexts and the suite they belong to. It has
+ * no plaintext fields: the choice, weight or ranking exists only inside the
+ * ciphertexts. Each suite defines the ciphertext encoding (Paillier: one
+ * fixed-width big-endian ciphertext per choice).
  */
-export interface EncryptedVote<TID extends PlatformID = Uint8Array> {
-  /** Single choice index (for Plurality, Weighted, etc.) */
-  choiceIndex?: number;
-  /** Multiple choice indices (for Approval voting) */
-  choices?: number[];
-  /** Ranked choice indices in preference order (for RCV, Borda) */
-  rankings?: number[];
-  /** Vote weight (for Weighted voting) */
-  weight?: bigint;
-  /** Score value 0-10 (for Score voting) */
-  score?: number;
-  /** Array of encrypted vote values (one per choice) */
-  encrypted: bigint[];
-  /** Plaintext vote data (only for insecure methods) */
-  plaintext?: PlaintextVote<TID>;
+export interface EncryptedVote {
+  /** Ballot suite that produced the ciphertexts. */
+  readonly ballotSuite: BallotSuiteId;
+  /** Suite-encoded ciphertexts. */
+  readonly ciphertexts: readonly Uint8Array[];
+  /** Ballot validity proof, for suites that support one. */
+  readonly proof?: Uint8Array;
 }

@@ -19,14 +19,19 @@ import { TestMember } from '../testing/test-member.js';
 import { VotingMethod } from '../enumerations/voting-method.js';
 import { PollFactory } from '../factory.js';
 import { ThresholdPollFactory } from './threshold-poll-factory.js';
+import type { IPollKey } from '../suites/ballot-suite.js';
+import { BallotSuiteId } from '../suites/ballot-suite-id.js';
+import { paillierPollKey } from '../suites/paillier-suite.js';
 
 let authority: TestMember;
+let pollKey: IPollKey<unknown>;
 
 beforeAll(() => {
   authority = TestMember.create('Test Authority');
 
   const keys = generateKeyPair(512);
   authority.loadVotingKeys(keys.publicKey, keys.privateKey);
+  pollKey = paillierPollKey(keys.publicKey);
 });
 
 /**
@@ -58,10 +63,11 @@ describe('Feature: real-time-threshold-voting, Property 9: Backward Compatibilit
           choices,
           method,
           authority,
+          pollKey,
         );
 
         // Create poll via original PollFactory
-        const originalPoll = PollFactory.create(choices, method, authority);
+        const originalPoll = PollFactory.create(choices, method, authority, { pollKey: pollKey });
 
         // Both should have the same method
         expect(standardPoll.method).toBe(originalPoll.method);
@@ -100,12 +106,13 @@ describe('Feature: real-time-threshold-voting, Property 9: Backward Compatibilit
           choices,
           VotingMethod.Plurality,
           authority,
+          pollKey,
         );
 
         const originalPoll = PollFactory.create(
           choices,
           VotingMethod.Plurality,
-          authority,
+          authority, { pollKey: pollKey }
         );
 
         // Both should reject votes after closing
@@ -116,15 +123,15 @@ describe('Feature: real-time-threshold-voting, Property 9: Backward Compatibilit
 
         expect(() =>
           standardPoll.vote(voter, {
-            choiceIndex: 0,
-            encrypted: [1n],
+            ballotSuite: BallotSuiteId.Paillier,
+            ciphertexts: [],
           }),
         ).toThrow('Poll is closed');
 
         expect(() =>
           originalPoll.vote(voter, {
-            choiceIndex: 0,
-            encrypted: [1n],
+            ballotSuite: BallotSuiteId.Paillier,
+            ciphertexts: [],
           }),
         ).toThrow('Poll is closed');
       }),
@@ -141,16 +148,18 @@ describe('Feature: real-time-threshold-voting, Property 9: Backward Compatibilit
           choices,
           VotingMethod.Plurality,
           authority,
+          pollKey,
         );
         const poll2 = thresholdFactory.createStandardPoll(
           choices,
           VotingMethod.Plurality,
           authority,
+          pollKey,
         );
         const poll3 = PollFactory.create(
           choices,
           VotingMethod.Plurality,
-          authority,
+          authority, { pollKey: pollKey }
         );
 
         // All IDs should be unique
