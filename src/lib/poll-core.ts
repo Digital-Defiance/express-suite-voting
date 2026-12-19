@@ -24,6 +24,7 @@ import {
   contestManifestDigest,
   REVOTE_POLICIES,
   verifyContestManifest,
+  expectedBallotContext,
   type ContestKind,
   type ContestManifest,
   type RevotePolicy,
@@ -85,6 +86,8 @@ export class Poll<TID extends PlatformID> {
   private readonly _ballots: CastBallot[] = [];
   /** Index into _ballots of each voter's counted ballot. */
   private readonly _latest: Map<string, number> = new Map();
+  /** Ciphertext digests of every cast ballot (suites with ballotDigests). */
+  private readonly _digests: Set<string> = new Set();
   private readonly _receipts: Map<string, VoteReceipt<TID>[]> = new Map();
   private readonly _createdAt: number;
   private _closedAt?: number;
@@ -120,6 +123,7 @@ export class Poll<TID extends PlatformID> {
       realElection: options.realElection,
       maxWeight: options.maxWeight,
       maxCountedBallots: manifest?.maxCountedBallots,
+      rule: manifest?.rule,
     };
     pollKey.suite.assertPollAllowed(check);
     this._plan = pollKey.suite.planEncoding(check);
@@ -360,10 +364,12 @@ export class Poll<TID extends PlatformID> {
     }
     this._validateVote(vote);
     const stored = copyRecord(vote);
+    const digests = this._checkCastBinding(stored, voterKey);
     const castAt = Date.now();
     const seq = this._ballots.length;
     this._ballots.push(Object.freeze({ voterKey, record: stored, seq, castAt }));
     this._latest.set(voterId, seq);
+    for (const d of digests) this._digests.add(d);
     const receipt = this._generateReceipt(voter, stored, castAt);
     const receipts = this._receipts.get(voterId) ?? [];
     receipts.push(receipt);
@@ -455,6 +461,43 @@ export class Poll<TID extends PlatformID> {
       ),
     });
   }
+  /**
+   * Suite-specific checks at cast time: a ballot repeating a ciphertext
+   * already cast in this poll is refused (DuplicateBallot), and for suites
+   * that bind ballot contexts the validity proof must verify for
+   * expectedBallotContext(manifestDigest, voterKey) (MalformedBallot).
+   * Returns the ballot's digests.
+   */
+  private _checkCastBinding(
+    vote: EncryptedVote,
+    voterKey: Uint8Array,
+  ): readonly string[] {
+    const { suite, publicKey } = this._pollKey;
+    const digests = suite.ballotDigests?.(publicKey, this._plan, vote) ?? [];
+    if (digests.some((d) => this._digests.has(d))) {
+      throw new BallotSuiteError(
+        BallotSuiteErrorType.DuplicateBallot,
+        'this ballot was already cast in this poll',
+      );
+    }
+    if (suite.bindsBallotContext) {
+      if (!this._manifestDigest) {
+        throw new BallotSuiteError(
+          BallotSuiteErrorType.ManifestMismatch,
+          `ballot suite ${suite.name} needs a contest manifest`,
+        );
+      }
+      const context = expectedBallotContext(this._manifestDigest, voterKey);
+      if (!suite.verifyBallot(publicKey, this._plan, vote, context)) {
+        throw new BallotSuiteError(
+          BallotSuiteErrorType.MalformedBallot,
+          'the ballot validity proof does not verify for this voter and contest',
+        );
+      }
+    }
+    return digests;
+  }
+
   private _validateVote(vote: EncryptedVote): void {
     if (vote === null || typeof vote !== 'object') {
       throw new BallotSuiteError(

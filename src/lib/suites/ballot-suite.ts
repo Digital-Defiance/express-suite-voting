@@ -10,6 +10,7 @@
 import type { VotingMethod } from '../enumerations/voting-method.js';
 import type { EncryptedVote } from '../interfaces/encrypted-vote.js';
 import type { BallotSuiteId } from './ballot-suite-id.js';
+import type { ContestRule } from '../contest/count-limit.js';
 
 /** How a poll's choices map onto a suite's ciphertexts. */
 export interface BallotEncodingPlan {
@@ -37,6 +38,17 @@ export interface PollSuiteCheck {
   readonly maxWeight?: bigint;
   /** Largest number of ballots the contest may count. */
   readonly maxCountedBallots?: number;
+  /** The contest's ballot rule (from the signed manifest). */
+  readonly rule?: ContestRule;
+}
+/**
+ * What binds the ballots of a tally to their contest: the manifest digest
+ * and, per ballot and in the same order, the voter key (or nullifier) the
+ * ballot context is derived from (expectedBallotContext).
+ */
+export interface TallyBinding {
+  readonly manifestDigest: Uint8Array;
+  readonly voterKeys: readonly Uint8Array[];
 }
 
 /**
@@ -69,12 +81,31 @@ export interface IBallotSuite<TPublicKey, TCiphertext, TTally> {
   /** Throws a BallotSuiteError when the suite refuses the poll. */
   assertPollAllowed(check: PollSuiteCheck): void;
   planEncoding(check: PollSuiteCheck): BallotEncodingPlan;
-  /** Encrypts one counter value per choice into a ballot record. */
+  /**
+   * When true, every ballot carries a validity proof bound to
+   * expectedBallotContext(manifestDigest, voterKey). The poll then needs a
+   * contest manifest and verifies each ballot's proof when it is cast.
+   */
+  readonly bindsBallotContext?: boolean;
+  /**
+   * Encrypts one counter value per choice into a ballot record. Suites that
+   * bind ballot contexts need `context`; others ignore it.
+   */
   encrypt(
     publicKey: TPublicKey,
     plan: BallotEncodingPlan,
     counters: readonly bigint[],
+    context?: Uint8Array,
   ): EncryptedVote;
+  /**
+   * Identifiers of a ballot's ciphertexts. A poll refuses a ballot that
+   * repeats an identifier of a ballot already cast (DuplicateBallot).
+   */
+  ballotDigests?(
+    publicKey: TPublicKey,
+    plan: BallotEncodingPlan,
+    record: EncryptedVote,
+  ): readonly string[];
   /**
    * Parses and validates a ballot record. Throws BallotSuiteError
    * (MalformedBallot, WrongSuite, KeyMismatch) on anything that is not a
@@ -95,11 +126,15 @@ export interface IBallotSuite<TPublicKey, TCiphertext, TTally> {
     record: EncryptedVote,
     context?: Uint8Array,
   ): boolean;
-  /** Homomorphically adds ballots into an encrypted tally. */
+  /**
+   * Homomorphically adds ballots into an encrypted tally. Suites that bind
+   * ballot contexts need `binding`.
+   */
   aggregate?(
     publicKey: TPublicKey,
     plan: BallotEncodingPlan,
     ballots: readonly EncryptedVote[],
+    binding?: TallyBinding,
   ): TTally;
   /** Homomorphically adds encrypted tallies. */
   combineTallies?(publicKey: TPublicKey, tallies: readonly TTally[]): TTally;

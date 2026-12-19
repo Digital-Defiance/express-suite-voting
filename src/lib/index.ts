@@ -55,6 +55,7 @@ export type {
   IBallotSuite,
   IPollKey,
   PollSuiteCheck,
+  TallyBinding,
 } from './suites/ballot-suite.js';
 export {
   paillierSuite,

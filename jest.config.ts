@@ -18,9 +18,17 @@ export default {
   transform: {
     '^.+\\.[tj]s$': ['@swc/jest', swcJestConfig],
   },
-  // Sources use ESM-style `.js` specifiers; map them back to the .ts files.
+  // pq-crypto's sources import ESM-only @noble/@scure releases.
+  transformIgnorePatterns: ['/node_modules/(?!(@noble|@scure)/)'],
   moduleNameMapper: {
+    // Sources use ESM-style `.js` specifiers; map them back to the .ts files.
     '^(\\.{1,2}/.*)\\.js$': '$1',
+    // Lantern tests (tests/lantern) inject pq-crypto's ./ahe from source.
+    // Voting itself never imports pq-crypto (dependency-direction.spec.ts).
+    '^@digitaldefiance/express-suite-pq-crypto/ahe$':
+      '<rootDir>/../digitaldefiance-express-suite-pq-crypto/src/ahe.ts',
+    '^@digitaldefiance/express-suite-pq-crypto/ahe/testing$':
+      '<rootDir>/../digitaldefiance-express-suite-pq-crypto/src/ahe-testing.ts',
   },
   moduleFileExtensions: ['ts', 'js', 'html'],
   coverageDirectory: 'test-output/jest/coverage',

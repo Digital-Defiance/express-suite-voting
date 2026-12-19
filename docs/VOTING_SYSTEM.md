@@ -102,6 +102,41 @@ All voting methods have interactive React demos in the showcase app:
 9. **BatchVoteProcessor** (`persistent-state.ts`) - Batch processing and checkpoint management
 10. **Hierarchical Aggregators** (`hierarchical-aggregator.ts`) - Precinct → County → State → National aggregation
 
+### Ballot suites (2.0)
+
+A ballot suite is the encryption scheme of a poll's ballots (`IBallotSuite`). Every ballot is
+a record `{ ballotSuite, ciphertexts, proof? }` with no plaintext fields; polls, talliers and
+aggregators refuse records of another suite.
+
+| Id | Suite | Status | Methods | Decryption |
+| --- | --- | --- | --- | --- |
+| 1 | Paillier (`paillierSuite`) | classical, not post-quantum | all | `PollTallier` (synchronous); threshold Paillier keeps its trusted dealer |
+| 2 | Lantern-U4608 (`/lantern`) | experimental, refuses real elections | Plurality, YesNo, YesNoAbstain, Supermajority, Approval, Score, Weighted, Borda | `LanternPollTallier` or `LanternThresholdTally`, always through a decryption ledger |
+
+**Per-poll keys.** Each poll gets its own random key: `generatePaillierPollKeys()` or
+`generateLanternPollKeys(suite)`. Poll keys are never derived from a recovery phrase or a
+member key; `IVotingAuthority.votingPublicKey` and `votingPrivateKey` are not used by polls.
+
+**Contest manifests.** `createContest` builds a manifest that fixes the election and contest
+ids, the choice order, the ballot rule, the count limit (`maxCountedBallots`), the suite and
+key fingerprint, the revote policy, the contest kind, the jurisdiction refs and the
+eligibility policy. The authority signs it (`signContestManifest`) and the poll checks the
+signature and every field. Its digest goes into receipts, bulletin-board entries and, for
+Lantern, the context of every ballot proof: `expectedBallotContext(manifestDigest, voterKey)`.
+Lantern polls require a manifest; Paillier polls may have one.
+
+**Finalized lists.** After close, each shard (precinct poll) of a contest hands its ballots to
+`finalizeContestBallots(manifest, shards, authority)`, which applies the revote policy across
+shards and the count limit and returns a `FinalizedBallotList` with its digests. The trustees
+(or, for a single key, the authority) approve it with `approveFinalizedList`. Talliers decrypt
+only approved lists: `PollTallier.tallyFinalized`, `LanternPollTallier.tallyFinalized` and
+`LanternThresholdTally.prepare` all check the approvals first.
+
+**Lantern budgets.** A Lantern key decrypts at most 16 full-weight tallies and each share of a
+t-of-N key `floor(16 / (N − t + 1))`. `planLanternDecryption` turns that into a number of
+tallies per contest; one final tally is always reserved, and interval tallies beyond the
+rest are refused. At most 8 trustees take part in a Lantern threshold key.
+
 ## Voting Methods
 
 ### All Methods Fully Implemented ✅

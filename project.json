@@ -3,6 +3,9 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "packages/digitaldefiance-express-suite-voting/src",
   "projectType": "library",
+  "implicitDependencies": [
+    "!@digitaldefiance/express-suite-pq-crypto"
+  ],
   "tags": [
     "type:lib",
     "scope:crypto"

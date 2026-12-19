@@ -8,12 +8,23 @@
  */
 import { VotingMethod } from './enumerations/index.js';
 import type { EncryptedVote, IVoteEncoder } from './interfaces/index.js';
-import type { IPollKey } from './suites/ballot-suite.js';
+import type { BallotEncodingPlan, IPollKey } from './suites/ballot-suite.js';
 
 /** Options for {@link VoteEncoder}. */
 export interface VoteEncoderOptions {
   /** Largest weight one ballot may carry (Weighted, Quadratic). */
   maxWeight?: bigint;
+  /**
+   * The poll's encoding plan (poll.encodingPlan). Required for suites whose
+   * plan depends on the contest manifest (Lantern); its choice count must
+   * match each ballot.
+   */
+  plan?: BallotEncodingPlan;
+  /**
+   * Ballot context for suites that bind it (Lantern):
+   * expectedBallotContext(manifestDigest, voterKey).
+   */
+  ballotContext?: Uint8Array;
 }
 
 export class VoteEncoder implements IVoteEncoder {
@@ -32,12 +43,25 @@ export class VoteEncoder implements IVoteEncoder {
     method: VotingMethod,
     counters: readonly bigint[],
   ): EncryptedVote {
-    const plan = this.pollKey.suite.planEncoding({
-      method,
-      choiceCount: counters.length,
-      maxWeight: this.options.maxWeight,
-    });
-    return this.pollKey.suite.encrypt(this.pollKey.publicKey, plan, counters);
+    const given = this.options.plan;
+    // The poll's plan decides the encoding; the encoder method only builds
+    // counters (encodePlurality also serves YesNo and Supermajority polls).
+    if (given && given.choiceCount !== counters.length) {
+      throw new Error('Encoding plan does not match the ballot');
+    }
+    const plan =
+      given ??
+      this.pollKey.suite.planEncoding({
+        method,
+        choiceCount: counters.length,
+        maxWeight: this.options.maxWeight,
+      });
+    return this.pollKey.suite.encrypt(
+      this.pollKey.publicKey,
+      plan,
+      counters,
+      this.options.ballotContext,
+    );
   }
 
   private checkChoice(choiceIndex: number, choiceCount: number): void {

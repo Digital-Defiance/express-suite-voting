@@ -53,6 +53,14 @@ function combineChildTallies<TID extends PlatformID>(
   );
 }
 
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
 function idKey<TID extends PlatformID>(id: TID): string {
   if (id instanceof Uint8Array) {
     return Array.from(id)
@@ -117,13 +125,18 @@ export class PrecinctAggregator<TID extends PlatformID = Uint8Array> {
         `ballot suite ${suite.name} cannot aggregate ballots`,
       );
     }
-    const ballots = Array.from(this.poll.getEncryptedVotes().values());
+    const entries = Array.from(this.poll.getEncryptedVotes().entries());
+    const ballots = entries.map(([, record]) => record);
     const manifestDigest = this.poll.manifestDigest;
+    // Poll vote maps are keyed by the hex of each voter key.
+    const binding = manifestDigest
+      ? { manifestDigest, voterKeys: entries.map(([key]) => hexToBytes(key)) }
+      : undefined;
     return {
       jurisdictionId: this.config.id,
       levelCode: JurisdictionLevel.Precinct,
       ballotSuite: suite.id,
-      tally: suite.aggregate(publicKey, this.poll.encodingPlan, ballots),
+      tally: suite.aggregate(publicKey, this.poll.encodingPlan, ballots, binding),
       voterCount: this.poll.voterCount,
       timestamp: Date.now(),
       ...(manifestDigest ? { manifestDigest } : {}),

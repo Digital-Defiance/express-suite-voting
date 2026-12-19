@@ -20,6 +20,11 @@ import {
   decodeBallotRecord,
   encodeBallotRecord,
 } from '../lib/suites/record-encoding.js';
+import { BallotSuiteId } from '../lib/suites/ballot-suite-id.js';
+import {
+  BallotSuiteError,
+  BallotSuiteErrorType,
+} from '../lib/suites/errors.js';
 
 /**
  * Streaming vote logger with append-only disk writes
@@ -191,6 +196,14 @@ export class NodeCheckpointManager<
   }
 
   async saveCheckpoint(tally: AggregatedTally<TID>): Promise<void> {
+    if (tally.ballotSuite !== BallotSuiteId.Paillier) {
+      // Lantern tallies are pq-crypto handles that live in one process and
+      // cannot be restored from JSON; checkpoint the ballots instead.
+      throw new BallotSuiteError(
+        BallotSuiteErrorType.WrongSuite,
+        `tallies of ballot suite ${String(tally.ballotSuite)} cannot be checkpointed; persist the ballots (vote log) instead`,
+      );
+    }
     await fs.mkdir(this.checkpointDir, { recursive: true });
 
     const metadata: CheckpointMetadata = {

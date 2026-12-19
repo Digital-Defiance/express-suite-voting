@@ -53,6 +53,12 @@
       "types": "./src/pq.d.ts",
       "import": "./src/pq.js",
       "default": "./src/pq.js"
+    },
+    "./lantern": {
+      "@express-suite/source": "./src/lantern.ts",
+      "types": "./src/lantern.d.ts",
+      "import": "./src/lantern.js",
+      "default": "./src/lantern.js"
     }
   },
   "files": [
