@@ -26,6 +26,8 @@ import {
 
 /** Paillier key types, re-exported so ECIES `Member` can name them without a paillier-bigint dependency. */
 export type { KeyPair, PrivateKey, PublicKey } from 'paillier-bigint';
+/** Suite 1 public key bytes, for suite-generic key accessors (same format as VotingService.votingPublicKeyToBuffer). */
+export { encodePaillierSuitePublicKey } from './lib/suites/paillier-public-key.js';
 
 const HKDF_HASH_LENGTH = 64;
 const SECP256K1_PRIVATE_KEY_LENGTH = 32;

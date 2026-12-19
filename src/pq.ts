@@ -30,6 +30,8 @@ import type {
 import { generatePaillierKeyPairFromSeed } from './lib/paillier-keygen.js';
 
 export { encodePqContext, type PqVotingContext };
+/** Suite 1 public key bytes, for suite-generic key accessors (same format as VotingService.votingPublicKeyToBuffer). */
+export { encodePaillierSuitePublicKey } from './lib/suites/paillier-public-key.js';
 
 /** Domain label and version of this derivation. */
 export const PQ_VOTING_LABEL = 'express-suite-voting/pq-paillier/v1';
