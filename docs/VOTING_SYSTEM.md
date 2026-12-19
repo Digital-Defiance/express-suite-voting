@@ -130,7 +130,17 @@ Lantern polls require a manifest; Paillier polls may have one.
 shards and the count limit and returns a `FinalizedBallotList` with its digests. The trustees
 (or, for a single key, the authority) approve it with `approveFinalizedList`. Talliers decrypt
 only approved lists: `PollTallier.tallyFinalized`, `LanternPollTallier.tallyFinalized` and
-`LanternThresholdTally.prepare` all check the approvals first.
+`LanternThresholdTally.prepare` all check the approvals first. A `LanternThresholdTally` binds
+the trustee verifiers (`approvers`) when it is built. Each trustee's `partialDecrypt(share, list,
+approvals, participants, ledger)` checks the approvals against them, rebuilds the proven tally
+from the list and applies the interval rules for its share before charging its ledger; it
+never decrypts a tally handed to it. `combine` accepts only a tally its own `prepare` built.
+Election finality comes from the signed manifest and its one approved finalized list. Lantern
+itself does not pick a ballot set: two different subsets of valid ballots each give an
+independently verifiable tally at the primitive level, and only the tally of the approved
+final list is authoritative for the election. A partial decryption is bound to its participant
+set, which must include the trustee; every requested participant must answer, and decrypting
+with a different set needs fresh partials and more ledger budget.
 
 **Lantern budgets.** A Lantern key decrypts at most 16 full-weight tallies and each share of a
 t-of-N key `floor(16 / (N − t + 1))`. `planLanternDecryption` turns that into a number of

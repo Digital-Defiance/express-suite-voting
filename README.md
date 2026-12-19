@@ -110,8 +110,11 @@ What to know before using it:
   of a t-of-N key `floor(16 / (N − t + 1))`. `planLanternDecryption` reports how many tallies
   fit; one final tally is always reserved and the rest is the interval-tally cap.
 - **Threshold keys** come from the trustees' dealerless pq-crypto ceremony.
-  `LanternThresholdTally` accepts its public key and verification keys, supports at most
-  `params.maxParties` (8) trustees, checks every partial decryption and names the trustees whose
-  partials fail.
+  `LanternThresholdTally` accepts its public key, verification keys and the trustees'
+  finalized-list verifiers (`approvers`), supports at most `params.maxParties` (8) trustees,
+  checks every partial decryption and names the trustees whose partials fail. Each trustee's
+  `partialDecrypt` takes the finalized list and its approvals, checks them against the bound
+  approvers and rebuilds the tally itself, so a coordinator cannot have trustees decrypt a
+  tally of its choosing.
 - **Tallies are process-local.** Lantern tally handles cannot be checkpointed; persist the
   ballots instead.
