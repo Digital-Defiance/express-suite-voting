@@ -77,13 +77,7 @@ export class PollTallier<
     votes: ReadonlyMap<string, readonly bigint[]>,
     choiceCount: number,
   ): PollResults {
-    const tallies = new Array(choiceCount).fill(0n) as bigint[];
-
-    for (const encrypted of votes.values()) {
-      for (let i = 0; i < choiceCount; i++) {
-        tallies[i] += this.votingPrivateKey.decrypt(encrypted[i]) as bigint;
-      }
-    }
+    const tallies = this._decryptedSums(votes, choiceCount);
 
     const maxVotes = tallies.reduce((max, v) => (v > max ? v : max), 0n);
     const winners = tallies
@@ -98,6 +92,56 @@ export class PollTallier<
       tallies,
       voterCount: poll.voterCount,
     };
+  }
+
+  /**
+   * Homomorphically adds every ballot per choice, then decrypts each choice's
+   * total once. The tallier never decrypts an individual ballot, so it learns
+   * only the totals: choiceCount decryptions regardless of the number of voters.
+   */
+  private _decryptedSums(
+    votes: ReadonlyMap<string, readonly bigint[]>,
+    choiceCount: number,
+  ): bigint[] {
+    const sums: (bigint | undefined)[] = new Array(choiceCount).fill(undefined);
+    for (const encrypted of votes.values()) {
+      if (encrypted.length < choiceCount) {
+        throw new Error('Encrypted vote has fewer entries than choices');
+      }
+      for (let i = 0; i < choiceCount; i++) {
+        this._checkCiphertext(encrypted[i]);
+        const acc = sums[i];
+        sums[i] =
+          acc === undefined
+            ? encrypted[i]
+            : this.__votingPublicKey.addition(acc, encrypted[i]);
+      }
+    }
+    return sums.map((c) =>
+      c === undefined ? 0n : (this.votingPrivateKey.decrypt(c) as bigint),
+    );
+  }
+
+  /**
+   * Rejects values that cannot be honest Paillier ciphertexts: non-bigints,
+   * anything outside (0, n^2), and anything sharing a factor with n (which
+   * would also leak the factorization). A tampered tally fails loudly.
+   */
+  private _checkCiphertext(c: unknown): asserts c is bigint {
+    const n = this.__votingPublicKey.n;
+    if (typeof c !== 'bigint' || c <= 0n || c >= n * n) {
+      throw new Error('Invalid ciphertext in encrypted vote');
+    }
+    let a = c % n;
+    let b = n;
+    while (b !== 0n) [a, b] = [b, a % b];
+    if (a !== 1n) throw new Error('Invalid ciphertext in encrypted vote');
+  }
+
+  /** Decrypts one validated ciphertext (multi-round and legacy paths only). */
+  private _decryptOne(c: bigint): bigint {
+    this._checkCiphertext(c);
+    return this.votingPrivateKey.decrypt(c) as bigint;
   }
 
   private _tallyScored(
@@ -240,7 +284,7 @@ export class PollTallier<
     for (const encrypted of votes.values()) {
       const rankedChoices: { choice: number; rank: number }[] = [];
       for (let i = 0; i < choiceCount; i++) {
-        const rank = Number(this.votingPrivateKey.decrypt(encrypted[i]));
+        const rank = Number(this._decryptOne(encrypted[i]));
         if (rank > 0) {
           rankedChoices.push({ choice: i, rank });
         }
@@ -281,7 +325,7 @@ export class PollTallier<
 
     for (const encrypted of votes.values()) {
       for (let i = 0; i < choiceCount; i++) {
-        const weight = this.votingPrivateKey.decrypt(encrypted[i]) as bigint;
+        const weight = this._decryptOne(encrypted[i]);
         tallies[i] += weight * weight; // Quadratic: cost = votes^2
       }
     }
@@ -306,14 +350,8 @@ export class PollTallier<
     votes: ReadonlyMap<string, readonly bigint[]>,
     choiceCount: number,
   ): PollResults {
-    const tallies = new Array(choiceCount).fill(0n) as bigint[];
     const totalVoters = BigInt(votes.size);
-
-    for (const encrypted of votes.values()) {
-      for (let i = 0; i < choiceCount; i++) {
-        tallies[i] += this.votingPrivateKey.decrypt(encrypted[i]);
-      }
-    }
+    const tallies = this._decryptedSums(votes, choiceCount);
 
     // Consensus requires unanimous or near-unanimous (95%+)
     const threshold = (totalVoters * 95n) / 100n;
@@ -341,7 +379,7 @@ export class PollTallier<
 
     for (const encrypted of votes.values()) {
       for (let i = 0; i < choiceCount; i++) {
-        const vote = this.votingPrivateKey.decrypt(encrypted[i]);
+        const vote = this._decryptOne(encrypted[i]);
         if (vote > 0n) {
           tallies[i]++; // Support
         } else if (vote < 0n) {
@@ -371,14 +409,8 @@ export class PollTallier<
     choiceCount: number,
   ): PollResults {
     const rounds: RoundResult[] = [];
-    const tallies = new Array(choiceCount).fill(0n) as bigint[];
-
-    // Round 1: Count all votes
-    for (const encrypted of votes.values()) {
-      for (let i = 0; i < choiceCount; i++) {
-        tallies[i] += this.votingPrivateKey.decrypt(encrypted[i]) as bigint;
-      }
-    }
+    // Round 1: Count all votes (homomorphic sum, one decryption per choice)
+    const tallies = this._decryptedSums(votes, choiceCount);
 
     const totalVotes = tallies.reduce((sum, v) => sum + v, 0n);
     const majority = totalVotes / 2n;
@@ -429,14 +461,8 @@ export class PollTallier<
     choiceCount: number,
   ): PollResults {
     const rounds: RoundResult[] = [];
-    const scores = new Array(choiceCount).fill(0n) as bigint[];
-
-    // Round 1: Score voting - sum all scores
-    for (const encrypted of votes.values()) {
-      for (let i = 0; i < choiceCount; i++) {
-        scores[i] += this.votingPrivateKey.decrypt(encrypted[i]);
-      }
-    }
+    // Round 1: Score voting - homomorphic sum of all scores
+    const scores = this._decryptedSums(votes, choiceCount);
 
     rounds.push({ round: 1, tallies: [...scores] });
 
@@ -451,8 +477,8 @@ export class PollTallier<
     const runoffTallies = new Array(choiceCount).fill(0n) as bigint[];
 
     for (const encrypted of votes.values()) {
-      const score0 = this.votingPrivateKey.decrypt(encrypted[top2[0]]);
-      const score1 = this.votingPrivateKey.decrypt(encrypted[top2[1]]);
+      const score0 = this._decryptOne(encrypted[top2[0]]);
+      const score1 = this._decryptOne(encrypted[top2[1]]);
 
       if (score0 > score1) {
         runoffTallies[top2[0]]++;
