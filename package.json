@@ -1,6 +1,6 @@
 {
   "name": "@digitaldefiance/express-suite-voting",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Paillier homomorphic voting for Express Suite: polls, tallying, threshold decryption, audit logs and isolated Paillier keys. Backend-neutral core with ECIES and post-quantum key adapters.",
   "keywords": [
     "voting",

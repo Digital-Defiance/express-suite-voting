@@ -1,4 +1,29 @@
 # Changelog
+## 2.0.0
+Ballot suites, per-poll keys, signed contest manifests and an experimental Lantern suite. Stored ballots, poll constructors and some node exports change, so this is a major release. Hosts that only use the 1.x `/ecies` and `/pq` key adapters (ecies-lib 6, node-ecies-lib) can stay on 1.x.
+### Breaking
+- `EncryptedVote` is now a ballot suite record `{ ballotSuite, ciphertexts, proof? }`. The plaintext fields and `plaintext-vote.ts` are gone, and `getEncryptedVotes()` returns records.
+- Polls take a per-poll key: `new Poll(id, choices, method, authority, pollKey, options?)`, `new VoteEncoder(pollKey)`, and `PollFactory` needs `options.pollKey`. Polls no longer use `IVotingAuthority.votingPublicKey` or `votingPrivateKey`. Paillier poll keys come from `generatePaillierPollKeys` (3072-bit, random).
+- `ThresholdPollFactory.createThresholdPoll` requires a pre-generated threshold key pair and no longer falls back to the authority key. `createStandardPoll` takes a poll key.
+- Removed from `/node`: `VotingPoll.newPollWithKeys` and `IVotingPollKeySource`.
+- `JurisdictionConfig`, `AggregatedTally` and `CheckpointMetadata`: `level` became the open string `levelCode`.
+- `PollTallier` throws "private key must be provided" when the key is missing.
+### Added
+- `IBallotSuite`, with Paillier as suite 1 (`paillierKeyFingerprint`; ciphertext range and gcd checks at parse time) and Lantern as suite 2.
+- Contest module: `createContest`, `signContestManifest`, `expectedBallotContext`, `finalizeContestBallots(signedManifest, shards, authority)` with trustee approvals, per-contest count limits, the eligibility hook (`IVoterEligibility`) and the revote policy. The default policy rejects a second ballot; replace-latest refuses interim tallies and checkpoints before close.
+- `@digitaldefiance/express-suite-voting/lantern` (experimental): Lantern-U4608 ballots with one proven ciphertext each, `LanternPollTallier` and `LanternThresholdTally`, always through a decryption ledger. Voting does not depend on pq-crypto; the host injects `@digitaldefiance/express-suite-pq-crypto/ahe` (0.6.x). The suite refuses polls marked `realElection: true` (`SuiteRefusesRealElection`), more than `slots / 2` choices and more than `maxParties` (8) trustees. Each threshold trustee checks the approved finalized list and rebuilds the tally itself before any partial decryption.
+- `encodePaillierSuitePublicKey` in `/ecies` and `/pq`, producing the same bytes as `votingPublicKeyToBuffer`.
+### Fixed
+- The precinct tally kept only the last ballot; it now sums all of them.
+- The voter-id hash and the bulletin-board hash were 32-bit string hashes; both are now SHA-256.
+- ConsentBased decoding is signed.
+- The node vote logger truncated ciphertexts to 32 bytes; it now stores full records.
+- The additive Paillier methods decrypt only per-choice totals, never single ballots, and reject invalid ciphertexts.
+### Known limits
+- Threshold Paillier keys still come from a dealer, who holds the whole λ at generation.
+- Paillier ballots are not deduplicated, and ranked methods have no mix-net.
+- Under replace-latest the public board still shows each voter's ballot history. The eligibility `weight` is reserved and not applied.
+- The examples under "Usage" in `docs/VOTING_SYSTEM.md` still show the 1.x API.
 ## 1.0.0 (unreleased)
 Extracted from `@digitaldefiance/ecies-lib` and `@digitaldefiance/node-ecies-lib` 5.x.
 - New package with a runtime-neutral core and `/node`, `/ecies`, `/pq` entry points.
