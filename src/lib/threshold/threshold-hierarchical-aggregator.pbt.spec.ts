@@ -93,7 +93,7 @@ describe('Feature: real-time-threshold-voting, Property 10: Hierarchical Consist
             {
               id: 'county-1',
               name: 'Test County',
-              level: JurisdictionLevel.County,
+              levelCode: JurisdictionLevel.County,
             },
             keyPair.publicKey,
             keyPair.config,
@@ -105,7 +105,7 @@ describe('Feature: real-time-threshold-voting, Property 10: Hierarchical Consist
             {
               id: 'state-1',
               name: 'Test State',
-              level: JurisdictionLevel.State,
+              levelCode: JurisdictionLevel.State,
             },
             keyPair.publicKey,
             keyPair.config,
@@ -172,7 +172,7 @@ describe('Feature: real-time-threshold-voting, Property 10: Hierarchical Consist
           const choices = tallies.map((_, i) => `Choice ${i}`);
 
           const county = new ThresholdCountyAggregator<string>(
-            { id: 'county-1', name: 'County', level: JurisdictionLevel.County },
+            { id: 'county-1', name: 'County', levelCode: JurisdictionLevel.County },
             keyPair.publicKey,
             keyPair.config,
             choices,
@@ -180,7 +180,7 @@ describe('Feature: real-time-threshold-voting, Property 10: Hierarchical Consist
           );
 
           const state = new ThresholdStateAggregator<string>(
-            { id: 'state-1', name: 'State', level: JurisdictionLevel.State },
+            { id: 'state-1', name: 'State', levelCode: JurisdictionLevel.State },
             keyPair.publicKey,
             keyPair.config,
             choices,
@@ -191,7 +191,7 @@ describe('Feature: real-time-threshold-voting, Property 10: Hierarchical Consist
             {
               id: 'national-1',
               name: 'National',
-              level: JurisdictionLevel.National,
+              levelCode: JurisdictionLevel.National,
             },
             keyPair.publicKey,
             keyPair.config,
@@ -267,7 +267,7 @@ describe('Feature: real-time-threshold-voting, Property 10: Hierarchical Consist
             {
               id: 'national-1',
               name: 'National',
-              level: JurisdictionLevel.National,
+              levelCode: JurisdictionLevel.National,
             },
             keyPair.publicKey,
             keyPair.config,
@@ -374,7 +374,7 @@ describe('Feature: real-time-threshold-voting, Property 10: Hierarchical Consist
             {
               id: 'national-1',
               name: 'National',
-              level: JurisdictionLevel.National,
+              levelCode: JurisdictionLevel.National,
             },
             keyPair.publicKey,
             keyPair.config,
@@ -471,7 +471,7 @@ describe('Feature: real-time-threshold-voting, Property 10: Hierarchical Consist
    */
   it('verifyConsistency returns false when no final tally exists', () => {
     const national = new ThresholdNationalAggregator<string>(
-      { id: 'national-1', name: 'National', level: JurisdictionLevel.National },
+      { id: 'national-1', name: 'National', levelCode: JurisdictionLevel.National },
       keyPair.publicKey,
       keyPair.config,
       ['A', 'B'],

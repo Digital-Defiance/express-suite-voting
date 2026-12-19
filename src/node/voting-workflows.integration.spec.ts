@@ -205,7 +205,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
           {
             id: Buffer.from([1]),
             name: 'Test Jurisdiction',
-            level: 0,
+            levelCode: JurisdictionLevel.Precinct,
           },
           testDir,
         );
@@ -381,21 +381,21 @@ describe('Complete Voting Workflows Integration Tests', () => {
         const precinctConfig: JurisdictionConfig<Buffer> = {
           id: Buffer.from([1]),
           name: 'Precinct 1',
-          level: JurisdictionLevel.Precinct,
+          levelCode: JurisdictionLevel.Precinct,
           parentId: Buffer.from([10]),
         };
 
         const countyConfig: JurisdictionConfig<Buffer> = {
           id: Buffer.from([10]),
           name: 'County A',
-          level: JurisdictionLevel.County,
+          levelCode: JurisdictionLevel.County,
           parentId: Buffer.from([100]),
         };
 
         const stateConfig: JurisdictionConfig<Buffer> = {
           id: Buffer.from([100]),
           name: 'State 1',
-          level: JurisdictionLevel.State,
+          levelCode: JurisdictionLevel.State,
           parentId: Buffer.from([1000]),
         };
 
@@ -483,7 +483,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
           {
             id: Buffer.from([1]),
             name: 'Test Jurisdiction',
-            level: 0,
+            levelCode: JurisdictionLevel.Precinct,
           },
           testDir,
         );
@@ -553,7 +553,7 @@ describe('Complete Voting Workflows Integration Tests', () => {
           {
             id: Buffer.from([1]),
             name: 'Test Jurisdiction',
-            level: 0,
+            levelCode: JurisdictionLevel.Precinct,
           },
           testDir,
         );

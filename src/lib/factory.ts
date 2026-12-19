@@ -9,7 +9,9 @@ import { Poll, type PollOptions } from './poll-core.js';
 import type { IPollKey } from './suites/ballot-suite.js';
 
 /** Options for {@link PollFactory}. `pollKey` is required. */
-export interface PollFactoryOptions extends PollOptions {
+export interface PollFactoryOptions<
+  TID extends PlatformID = Uint8Array,
+> extends PollOptions<TID> {
   /** The poll's own key (for example paillierPollKey(generated.publicKey)). */
   pollKey: IPollKey<unknown>;
 }
@@ -22,7 +24,7 @@ export class PollFactory {
     choices: string[],
     method: VotingMethod,
     authority: IVotingAuthority<TID>,
-    options: PollFactoryOptions,
+    options: PollFactoryOptions<TID>,
   ): Poll<TID> {
     if (!options?.pollKey) {
       throw new Error(
@@ -41,7 +43,7 @@ export class PollFactory {
   static createPlurality<TID extends PlatformID>(
     choices: string[],
     authority: IVotingAuthority<TID>,
-    options: PollFactoryOptions,
+    options: PollFactoryOptions<TID>,
   ): Poll<TID> {
     return this.create(choices, VotingMethod.Plurality, authority, options);
   }
@@ -52,7 +54,7 @@ export class PollFactory {
   static createApproval<TID extends PlatformID>(
     choices: string[],
     authority: IVotingAuthority<TID>,
-    options: PollFactoryOptions,
+    options: PollFactoryOptions<TID>,
   ): Poll<TID> {
     return this.create(choices, VotingMethod.Approval, authority, options);
   }
@@ -64,7 +66,7 @@ export class PollFactory {
     choices: string[],
     authority: IVotingAuthority<TID>,
     maxWeight: bigint,
-    options: PollFactoryOptions,
+    options: PollFactoryOptions<TID>,
   ): Poll<TID> {
     return this.create(choices, VotingMethod.Weighted, authority, {
       ...options,
@@ -78,7 +80,7 @@ export class PollFactory {
   static createBorda<TID extends PlatformID>(
     choices: string[],
     authority: IVotingAuthority<TID>,
-    options: PollFactoryOptions,
+    options: PollFactoryOptions<TID>,
   ): Poll<TID> {
     return this.create(choices, VotingMethod.Borda, authority, options);
   }
@@ -89,7 +91,7 @@ export class PollFactory {
   static createRankedChoice<TID extends PlatformID>(
     choices: string[],
     authority: IVotingAuthority<TID>,
-    options: PollFactoryOptions,
+    options: PollFactoryOptions<TID>,
   ): Poll<TID> {
     return this.create(choices, VotingMethod.RankedChoice, authority, options);
   }

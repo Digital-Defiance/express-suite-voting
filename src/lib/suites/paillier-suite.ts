@@ -8,6 +8,7 @@
  * Record encoding: one ciphertext per choice, each a fixed-width big-endian
  * unsigned integer of byteLength(n^2) bytes.
  */
+import { sha3_256 } from '@noble/hashes/sha3';
 import { generateRandomKeys } from 'paillier-bigint';
 import type { KeyPair, PublicKey } from 'paillier-bigint';
 import type { VotingMethod } from '../enumerations/voting-method.js';
@@ -21,6 +22,7 @@ import type {
 } from './ballot-suite.js';
 import { BallotSuiteId } from './ballot-suite-id.js';
 import { BallotSuiteError, BallotSuiteErrorType } from './errors.js';
+import { concatBytes, u32be } from './record-encoding.js';
 
 /** Encrypted Paillier tally: one homomorphic sum per choice. */
 export interface PaillierTally {
@@ -57,6 +59,28 @@ function fromBytes(bytes: Uint8Array): bigint {
   let v = 0n;
   for (const b of bytes) v = (v << 8n) | BigInt(b);
   return v;
+}
+
+/** Minimal big-endian bytes of a non-negative bigint (0 -> one zero byte). */
+function minimalBytes(value: bigint): Uint8Array {
+  const hex = value.toString(16);
+  return toFixedBytes(value, Math.max(1, Math.ceil(hex.length / 2)));
+}
+
+const FINGERPRINT_LABEL = new TextEncoder().encode(
+  'express-suite-voting/paillier-key-fingerprint/v1',
+);
+
+/**
+ * SHA3-256(label || u32be(len n) || n || u32be(len g) || g), with n and g as
+ * minimal big-endian bytes.
+ */
+export function paillierKeyFingerprint(publicKey: PublicKey): Uint8Array {
+  const n = minimalBytes(publicKey.n);
+  const g = minimalBytes(publicKey.g);
+  return sha3_256(
+    concatBytes([FINGERPRINT_LABEL, u32be(n.length), n, u32be(g.length), g]),
+  );
 }
 
 function malformed(message: string): BallotSuiteError {
@@ -142,6 +166,8 @@ export const paillierSuite: IBallotSuite<PublicKey, bigint, PaillierTally> = {
   experimental: false,
 
   supportsMethod,
+
+  publicKeyFingerprint: paillierKeyFingerprint,
 
   assertPollAllowed(check: PollSuiteCheck): void {
     // No rule beyond VotingSecurityValidator.validate, which the poll runs.

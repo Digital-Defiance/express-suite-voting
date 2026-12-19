@@ -61,6 +61,11 @@ export interface IBallotSuite<TPublicKey, TCiphertext, TTally> {
   /** Experimental suites refuse polls marked as real elections. */
   readonly experimental: boolean;
   supportsMethod(method: VotingMethod): boolean;
+  /**
+   * Stable fingerprint of a public key (a hash of its canonical encoding).
+   * Contest manifests bind the poll key through it.
+   */
+  publicKeyFingerprint(publicKey: TPublicKey): Uint8Array;
   /** Throws a BallotSuiteError when the suite refuses the poll. */
   assertPollAllowed(check: PollSuiteCheck): void;
   planEncoding(check: PollSuiteCheck): BallotEncodingPlan;

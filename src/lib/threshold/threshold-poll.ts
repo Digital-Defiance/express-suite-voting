@@ -17,6 +17,11 @@ import { Poll, type PollOptions } from '../poll-core.js';
 import type { IPollKey } from '../suites/ballot-suite.js';
 import type { BallotSuiteId } from '../suites/ballot-suite-id.js';
 import { paillierPollKey } from '../suites/paillier-suite.js';
+import type { ShardBallots } from '../contest/finalize.js';
+import type {
+  RevotePolicy,
+  SignedContestManifest,
+} from '../contest/manifest.js';
 import { CeremonyCoordinator } from './ceremony-coordinator.js';
 import type { ICeremonyCoordinator } from './interfaces/ceremony-coordinator.js';
 import type { IntervalConfig } from './interfaces/interval-config.js';
@@ -27,6 +32,20 @@ import type { IThresholdPoll } from './interfaces/threshold-poll.js';
 import type { ThresholdPollConfig } from './interfaces/threshold-poll-config.js';
 import { IntervalScheduler } from './interval-scheduler.js';
 import { PublicTallyFeed } from './public-tally-feed.js';
+
+/**
+ * Scheduler for replace-latest polls: interval tallies are refused, because
+ * the counted ballot of a voter is known only at close.
+ */
+class FinalOnlyIntervalScheduler<
+  TID extends PlatformID,
+> extends IntervalScheduler<TID> {
+  override start(_pollId: TID): void {
+    throw new Error(
+      'Interval tallies are refused under revotePolicy replace-latest',
+    );
+  }
+}
 
 /**
  * A poll with threshold decryption support.
@@ -72,7 +91,7 @@ export class ThresholdPoll<
     authority: IVotingAuthority<TID>,
     publicKey: PublicKey,
     config: ThresholdPollConfig<TID>,
-    options?: PollOptions,
+    options?: PollOptions<TID>,
   ) {
     // Create the inner standard poll (same encryption and vote encoding)
     this._innerPoll = new Poll<TID>(
@@ -88,7 +107,10 @@ export class ThresholdPoll<
     this._intervalConfig = config.intervalConfig;
 
     // Create interval scheduler and configure for this poll
-    this._intervalScheduler = new IntervalScheduler<TID>();
+    this._intervalScheduler =
+      this._innerPoll.revotePolicy === 'replace-latest'
+        ? new FinalOnlyIntervalScheduler<TID>()
+        : new IntervalScheduler<TID>();
     this._intervalScheduler.configure(id, config.intervalConfig);
 
     // Create ceremony coordinator if key pair is provided
@@ -161,6 +183,15 @@ export class ThresholdPoll<
   get ballotSuite(): BallotSuiteId {
     return this._innerPoll.ballotSuite;
   }
+  get revotePolicy(): RevotePolicy {
+    return this._innerPoll.revotePolicy;
+  }
+  get signedManifest(): SignedContestManifest | undefined {
+    return this._innerPoll.signedManifest;
+  }
+  get manifestDigest(): Uint8Array | undefined {
+    return this._innerPoll.manifestDigest;
+  }
 
   get isClosed(): boolean {
     return this._innerPoll.isClosed;
@@ -200,6 +231,30 @@ export class ThresholdPoll<
     }
 
     return receipt;
+  }
+
+  /** Cast a vote through the poll's eligibility hook (see Poll.castVote). */
+  async castVote(
+    voter: IVotingVoter<TID>,
+    encryptedVote: EncryptedVote,
+    evidence: unknown,
+  ): Promise<VoteReceipt<TID>> {
+    const receipt = await this._innerPoll.castVote(
+      voter,
+      encryptedVote,
+      evidence,
+    );
+    try {
+      this._intervalScheduler.notifyVote(this.id);
+    } catch {
+      // Scheduler may not be started yet; ignore
+    }
+    return receipt;
+  }
+
+  /** Every cast ballot, for cross-shard finalization (see Poll). */
+  getShardBallots(shardId: string): ShardBallots {
+    return this._innerPoll.getShardBallots(shardId);
   }
 
   verifyReceipt(voter: IVotingVoter<TID>, receipt: VoteReceipt<TID>): boolean {

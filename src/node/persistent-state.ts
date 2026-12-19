@@ -114,14 +114,14 @@ export class BatchVoteProcessor<
     const snapshot = {
       metadata: {
         jurisdictionId: 'test-jurisdiction',
-        level: JurisdictionLevel.Precinct, // Use enum value instead of number
+        levelCode: JurisdictionLevel.Precinct, // Use enum value instead of number
         voterCount: this.totalVotes,
         timestamp: Date.now(),
         checkpointNumber: 0,
       },
       tally: {
         jurisdictionId: Buffer.from([1]) as TID, // Required property
-        level: JurisdictionLevel.Precinct, // Use enum value instead of number
+        levelCode: JurisdictionLevel.Precinct, // Use enum value instead of number
         voterCount: this.totalVotes,
         ballotSuite: BallotSuiteId.Paillier,
         tally: { sums: [], ballots: 0 },
@@ -129,7 +129,7 @@ export class BatchVoteProcessor<
         jurisdiction: {
           id: Buffer.from([1]) as TID,
           name: 'Test Jurisdiction',
-          level: JurisdictionLevel.Precinct, // Use enum value
+          levelCode: JurisdictionLevel.Precinct, // Use enum value
         },
       },
       voteLog: Buffer.alloc(0),

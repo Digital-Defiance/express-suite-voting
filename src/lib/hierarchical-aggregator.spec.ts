@@ -34,7 +34,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
       const precinct = new PrecinctAggregator(poll, config);
@@ -46,7 +46,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'County 1',
-        level: JurisdictionLevel.County,
+        levelCode: JurisdictionLevel.County,
       };
       const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
 
@@ -59,7 +59,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
       const precinct = new PrecinctAggregator(poll, config);
@@ -73,7 +73,7 @@ describe('Hierarchical Aggregator', () => {
 
       const tally = precinct.getTally();
       expect(tally.jurisdictionId).toEqual(config.id);
-      expect(tally.level).toBe(JurisdictionLevel.Precinct);
+      expect(tally.levelCode).toBe(JurisdictionLevel.Precinct);
       expect(tally.voterCount).toBe(3);
       expect(tally.ballotSuite).toBe(BallotSuiteId.Paillier);
       expect((tally.tally as PaillierTally).sums).toHaveLength(3);
@@ -83,7 +83,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([7]),
         name: 'Precinct 7',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const poll = PollFactory.createPlurality(choices, authority, { pollKey });
       const precinct = new PrecinctAggregator(poll, config);
@@ -103,7 +103,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
       const precinct = new PrecinctAggregator(poll, config);
@@ -118,7 +118,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1, 0]),
         name: 'County 1',
-        level: JurisdictionLevel.County,
+        levelCode: JurisdictionLevel.County,
       };
       const county = new CountyAggregator(config, pollKey);
 
@@ -129,7 +129,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
 
       expect(
@@ -141,7 +141,7 @@ describe('Hierarchical Aggregator', () => {
       const countyConfig: JurisdictionConfig = {
         id: new Uint8Array([1, 0]),
         name: 'County 1',
-        level: JurisdictionLevel.County,
+        levelCode: JurisdictionLevel.County,
       };
       const county = new CountyAggregator(
         countyConfig,
@@ -152,7 +152,7 @@ describe('Hierarchical Aggregator', () => {
         const precinctConfig: JurisdictionConfig = {
           id: new Uint8Array([1, p]),
           name: `Precinct ${p}`,
-          level: JurisdictionLevel.Precinct,
+          levelCode: JurisdictionLevel.Precinct,
           parentId: countyConfig.id,
         };
         const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
@@ -168,7 +168,7 @@ describe('Hierarchical Aggregator', () => {
       }
 
       const tally = county.getTally();
-      expect(tally.level).toBe(JurisdictionLevel.County);
+      expect(tally.levelCode).toBe(JurisdictionLevel.County);
       expect(tally.voterCount).toBe(10);
       expect(tally.childJurisdictions).toHaveLength(2);
     });
@@ -177,7 +177,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1, 0]),
         name: 'County 1',
-        level: JurisdictionLevel.County,
+        levelCode: JurisdictionLevel.County,
       };
       const county = new CountyAggregator(config, pollKey);
 
@@ -192,7 +192,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'State 1',
-        level: JurisdictionLevel.State,
+        levelCode: JurisdictionLevel.State,
       };
       const state = new StateAggregator(config, pollKey);
 
@@ -203,7 +203,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'County 1',
-        level: JurisdictionLevel.County,
+        levelCode: JurisdictionLevel.County,
       };
 
       expect(
@@ -215,7 +215,7 @@ describe('Hierarchical Aggregator', () => {
       const stateConfig: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'State 1',
-        level: JurisdictionLevel.State,
+        levelCode: JurisdictionLevel.State,
       };
       const state = new StateAggregator(
         stateConfig,
@@ -226,7 +226,7 @@ describe('Hierarchical Aggregator', () => {
         const countyConfig: JurisdictionConfig = {
           id: new Uint8Array([1, c]),
           name: `County ${c}`,
-          level: JurisdictionLevel.County,
+          levelCode: JurisdictionLevel.County,
           parentId: stateConfig.id,
         };
         const county = new CountyAggregator(
@@ -237,7 +237,7 @@ describe('Hierarchical Aggregator', () => {
         const precinctConfig: JurisdictionConfig = {
           id: new Uint8Array([1, c, 0]),
           name: `Precinct ${c}-0`,
-          level: JurisdictionLevel.Precinct,
+          levelCode: JurisdictionLevel.Precinct,
           parentId: countyConfig.id,
         };
         const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
@@ -254,7 +254,7 @@ describe('Hierarchical Aggregator', () => {
       }
 
       const tally = state.getTally();
-      expect(tally.level).toBe(JurisdictionLevel.State);
+      expect(tally.levelCode).toBe(JurisdictionLevel.State);
       expect(tally.voterCount).toBe(6);
       expect(tally.childJurisdictions).toHaveLength(2);
     });
@@ -265,7 +265,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([0]),
         name: 'National',
-        level: JurisdictionLevel.National,
+        levelCode: JurisdictionLevel.National,
       };
       const national = new NationalAggregator(
         config,
@@ -279,7 +279,7 @@ describe('Hierarchical Aggregator', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'State 1',
-        level: JurisdictionLevel.State,
+        levelCode: JurisdictionLevel.State,
       };
 
       expect(
@@ -291,7 +291,7 @@ describe('Hierarchical Aggregator', () => {
       const nationalConfig: JurisdictionConfig = {
         id: new Uint8Array([0]),
         name: 'National',
-        level: JurisdictionLevel.National,
+        levelCode: JurisdictionLevel.National,
       };
       const national = new NationalAggregator(
         nationalConfig,
@@ -303,7 +303,7 @@ describe('Hierarchical Aggregator', () => {
         const stateConfig: JurisdictionConfig = {
           id: new Uint8Array([s + 1]),
           name: `State ${s}`,
-          level: JurisdictionLevel.State,
+          levelCode: JurisdictionLevel.State,
         };
         const state = new StateAggregator(
           stateConfig,
@@ -313,7 +313,7 @@ describe('Hierarchical Aggregator', () => {
         const countyConfig: JurisdictionConfig = {
           id: new Uint8Array([s + 1, 0]),
           name: `County ${s}-0`,
-          level: JurisdictionLevel.County,
+          levelCode: JurisdictionLevel.County,
           parentId: stateConfig.id,
         };
         const county = new CountyAggregator(
@@ -324,7 +324,7 @@ describe('Hierarchical Aggregator', () => {
         const precinctConfig: JurisdictionConfig = {
           id: new Uint8Array([s + 1, 0, 0]),
           name: `Precinct ${s}-0-0`,
-          level: JurisdictionLevel.Precinct,
+          levelCode: JurisdictionLevel.Precinct,
           parentId: countyConfig.id,
         };
         const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
@@ -342,7 +342,7 @@ describe('Hierarchical Aggregator', () => {
       }
 
       const tally = national.getTally();
-      expect(tally.level).toBe(JurisdictionLevel.National);
+      expect(tally.levelCode).toBe(JurisdictionLevel.National);
       expect(tally.voterCount).toBe(4);
       expect(tally.childJurisdictions).toHaveLength(2);
     });
@@ -354,7 +354,7 @@ describe('Hierarchical Aggregator', () => {
       const nationalConfig: JurisdictionConfig = {
         id: new Uint8Array([0]),
         name: 'USA',
-        level: JurisdictionLevel.National,
+        levelCode: JurisdictionLevel.National,
       };
       const national = new NationalAggregator(
         nationalConfig,
@@ -366,7 +366,7 @@ describe('Hierarchical Aggregator', () => {
         const stateConfig: JurisdictionConfig = {
           id: new Uint8Array([s + 1]),
           name: `State ${s}`,
-          level: JurisdictionLevel.State,
+          levelCode: JurisdictionLevel.State,
         };
         const state = new StateAggregator(
           stateConfig,
@@ -375,7 +375,7 @@ describe('Hierarchical Aggregator', () => {
         const countyConfig: JurisdictionConfig = {
           id: new Uint8Array([s + 1, 0]),
           name: `County ${s}-0`,
-          level: JurisdictionLevel.County,
+          levelCode: JurisdictionLevel.County,
           parentId: stateConfig.id,
         };
         const county = new CountyAggregator(
@@ -385,7 +385,7 @@ describe('Hierarchical Aggregator', () => {
         const precinctConfig: JurisdictionConfig = {
           id: new Uint8Array([s + 1, 0, 0]),
           name: `Precinct ${s}-0-0`,
-          level: JurisdictionLevel.Precinct,
+          levelCode: JurisdictionLevel.Precinct,
           parentId: countyConfig.id,
         };
         const poll = PollFactory.createPlurality(choices, authority, { pollKey: pollKey });
@@ -403,7 +403,7 @@ describe('Hierarchical Aggregator', () => {
 
       const tally = national.getTally();
       expect(tally.voterCount).toBe(4);
-      expect(tally.level).toBe(JurisdictionLevel.National);
+      expect(tally.levelCode).toBe(JurisdictionLevel.National);
       expect(tally.childJurisdictions).toHaveLength(2);
     });
   });

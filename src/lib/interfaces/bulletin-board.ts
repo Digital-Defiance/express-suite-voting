@@ -3,15 +3,23 @@
  */
 import type { PlatformID } from './platform.js';
 import type { EncryptedVote } from './encrypted-vote.js';
-import { BulletinBoardEntry } from './bulletin-board-entry.js';
+import type {
+  BulletinBoardBinding,
+  BulletinBoardEntry,
+} from './bulletin-board-entry.js';
 import { TallyProof } from './tally-proof.js';
 
 export interface BulletinBoard<TID extends PlatformID = Uint8Array> {
-  /** Publish encrypted vote to bulletin board */
+  /**
+   * Publish encrypted vote to bulletin board. The optional binding digests
+   * (contest manifest, eligibility policy and checkpoint) are stored in the
+   * entry and covered by its hash.
+   */
   publishVote(
     pollId: TID,
     encryptedVote: EncryptedVote,
     voterIdHash: Uint8Array,
+    binding?: BulletinBoardBinding,
   ): BulletinBoardEntry<TID>;
 
   /** Publish tally with cryptographic proof */

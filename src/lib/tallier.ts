@@ -28,6 +28,13 @@ import {
 import { BallotSuiteId } from './suites/ballot-suite-id.js';
 import { BallotSuiteError, BallotSuiteErrorType } from './suites/errors.js';
 import { paillierSuite } from './suites/paillier-suite.js';
+import { bytesEqual } from './contest/bytes.js';
+import {
+  verifyFinalizedApprovals,
+  type FinalizedBallotList,
+  type FinalizedListApproval,
+  type FinalizedListVerifier,
+} from './contest/finalize.js';
 
 export class PollTallier<
   TID extends PlatformID = Uint8Array,
@@ -64,13 +71,69 @@ export class PollTallier<
       );
     }
     const choiceCount = poll.choices.length;
-    const ballots = this._parseAll(poll.getEncryptedVotes(), poll.method, choiceCount);
-    const meta: MethodResultMeta = {
-      method: poll.method,
-      choices: poll.choices,
-      voterCount: poll.voterCount,
-    };
-    switch (poll.method) {
+    const ballots = this._parseAll(
+      Array.from(poll.getEncryptedVotes().values()),
+      poll.method,
+      choiceCount,
+    );
+    return this._tallyParsed(
+      { method: poll.method, choices: poll.choices, voterCount: poll.voterCount },
+      ballots,
+    );
+  }
+
+  /**
+   * Tally a finalized ballot list (see finalizeContestBallots). The list
+   * must carry at least `threshold` valid approvals from `verifiers`
+   * (BallotSuiteError NotFinalized); for a single-key poll the authority is
+   * the one verifier. The manifest must name the Paillier suite and this
+   * tallier's public key. The records are then summed exactly as tally()
+   * does.
+   */
+  tallyFinalized(
+    list: FinalizedBallotList,
+    approvals: readonly FinalizedListApproval[],
+    verifiers: ReadonlyMap<number, FinalizedListVerifier>,
+    threshold = 1,
+  ): PollResults {
+    verifyFinalizedApprovals(list, approvals, verifiers, threshold);
+    const manifest = list.manifest;
+    if (manifest.ballotSuite !== BallotSuiteId.Paillier) {
+      throw new BallotSuiteError(
+        BallotSuiteErrorType.WrongSuite,
+        'PollTallier tallies Paillier contests only',
+      );
+    }
+    if (
+      !bytesEqual(
+        manifest.publicKeyFingerprint,
+        paillierSuite.publicKeyFingerprint(this.publicKey),
+      )
+    ) {
+      throw new BallotSuiteError(
+        BallotSuiteErrorType.KeyMismatch,
+        'the contest manifest names another poll key',
+      );
+    }
+    const choiceCount = manifest.choices.length;
+    const ballots = this._parseAll(
+      list.ballots.map((b) => b.record),
+      manifest.method,
+      choiceCount,
+    );
+    return this._tallyParsed(
+      {
+        method: manifest.method,
+        choices: manifest.choices,
+        voterCount: list.ballots.length,
+      },
+      ballots,
+    );
+  }
+
+  private _tallyParsed(meta: MethodResultMeta, ballots: bigint[][]): PollResults {
+    const choiceCount = meta.choices.length;
+    switch (meta.method) {
       case VotingMethod.Plurality:
       case VotingMethod.Approval:
       case VotingMethod.Weighted:
@@ -115,7 +178,7 @@ export class PollTallier<
           ballots.map((b) => b.map((c) => this._decryptOne(c, true))),
         );
       default:
-        throw new Error(`Unknown voting method: ${poll.method}`);
+        throw new Error(`Unknown voting method: ${meta.method}`);
     }
   }
 
@@ -125,12 +188,12 @@ export class PollTallier<
    * whole tally.
    */
   private _parseAll(
-    votes: ReadonlyMap<string, EncryptedVote>,
+    votes: readonly EncryptedVote[],
     method: VotingMethod,
     choiceCount: number,
   ): bigint[][] {
     const plan = paillierSuite.planEncoding({ method, choiceCount });
-    return Array.from(votes.values(), (record) =>
+    return votes.map((record) =>
       paillierSuite.parseBallot(this.publicKey, plan, record),
     );
   }

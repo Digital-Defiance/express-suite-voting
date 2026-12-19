@@ -1,11 +1,10 @@
 /**
  * Checkpoint metadata structure for tally snapshots.
  */
-import { JurisdictionLevel } from '../enumerations/index.js';
-
 export interface CheckpointMetadata {
   jurisdictionId: string;
-  level: JurisdictionLevel;
+  /** Level code of the jurisdiction (see JurisdictionConfig.levelCode). */
+  levelCode: string;
   voterCount: number;
   timestamp: number;
   checkpointNumber: number;

@@ -63,6 +63,7 @@ export {
   paillierCiphertextToBytes,
   paillierCiphertextWidth,
   paillierTallySums,
+  paillierKeyFingerprint,
   type PaillierTally,
 } from './suites/paillier-suite.js';
 export {
@@ -80,7 +81,11 @@ export {
   CountyAggregator,
   StateAggregator,
   NationalAggregator,
+  JurisdictionAggregator,
+  type JurisdictionAggregatorOptions,
 } from './hierarchical-aggregator.js';
+// Contest manifests, eligibility, nullifiers, count limits, finalization
+export * from './contest/index.js';
 export { BatchVoteProcessor } from './persistent-state.js';
 
 // Re-export enumerations

@@ -195,7 +195,7 @@ export class NodeCheckpointManager<
 
     const metadata: CheckpointMetadata = {
       jurisdictionId: this.toKey(this.config.id),
-      level: this.config.level,
+      levelCode: this.config.levelCode,
       voterCount: tally.voterCount,
       timestamp: Date.now(),
       checkpointNumber: this.checkpointNumber++,

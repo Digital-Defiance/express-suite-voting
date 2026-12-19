@@ -19,4 +19,10 @@ export interface VoteReceipt<TID extends PlatformID = Uint8Array> {
   signature: Uint8Array;
   /** Random nonce for uniqueness */
   nonce: Uint8Array;
+  /** Digest of the poll's signed contest manifest, if it has one */
+  manifestDigest?: Uint8Array;
+  /** Digest of the contest's eligibility policy, if the manifest names one */
+  eligibilityPolicyDigest?: Uint8Array;
+  /** Eligibility checkpoint of the contest, if the manifest names one */
+  eligibilityCheckpoint?: Uint8Array;
 }

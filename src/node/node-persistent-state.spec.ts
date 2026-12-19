@@ -187,7 +187,7 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Test',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
@@ -198,13 +198,13 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
       const tally: AggregatedTally = {
         jurisdictionId: config.id,
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
         ballotSuite: BallotSuiteId.Paillier,
         tally: { sums: [100n, 200n, 300n], ballots: 1 },
         voterCount: 10,
@@ -221,13 +221,13 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
       const tally: AggregatedTally = {
         jurisdictionId: config.id,
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
         ballotSuite: BallotSuiteId.Paillier,
         tally: { sums: [100n, 200n, 300n], ballots: 1 },
         voterCount: 10,
@@ -246,7 +246,7 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
@@ -258,14 +258,14 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
       for (let i = 0; i < 3; i++) {
         const tally: AggregatedTally = {
           jurisdictionId: config.id,
-          level: JurisdictionLevel.Precinct,
+          levelCode: JurisdictionLevel.Precinct,
           ballotSuite: BallotSuiteId.Paillier,
         tally: { sums: [BigInt(i * 100)], ballots: 1 },
           voterCount: i * 10,
@@ -283,14 +283,14 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
       for (let i = 0; i < 3; i++) {
         const tally: AggregatedTally = {
           jurisdictionId: config.id,
-          level: JurisdictionLevel.Precinct,
+          levelCode: JurisdictionLevel.Precinct,
           ballotSuite: BallotSuiteId.Paillier,
         tally: { sums: [BigInt(i)], ballots: 1 },
           voterCount: i,
@@ -310,14 +310,14 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
       const largeBigInt = 123456789012345678901234567890n;
       const tally: AggregatedTally = {
         jurisdictionId: config.id,
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
         ballotSuite: BallotSuiteId.Paillier,
         tally: { sums: [largeBigInt], ballots: 1 },
         voterCount: 1,
@@ -334,7 +334,7 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1]),
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
@@ -346,13 +346,13 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: new Uint8Array([1, 2, 3]),
         name: 'Precinct 123',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
       const manager = new NodeCheckpointManager(config, testDir);
 
       const tally: AggregatedTally = {
         jurisdictionId: config.id,
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
         ballotSuite: BallotSuiteId.Paillier,
         tally: { sums: [100n], ballots: 1 },
         voterCount: 50,
@@ -363,7 +363,7 @@ describe('Node Persistent State', () => {
       const list = await manager.listCheckpoints();
 
       expect(list[0].jurisdictionId).toBe('010203');
-      expect(list[0].level).toBe(JurisdictionLevel.Precinct);
+      expect(list[0].levelCode).toBe(JurisdictionLevel.Precinct);
       expect(list[0].voterCount).toBe(50);
     });
   });
@@ -374,7 +374,7 @@ describe('Node Persistent State', () => {
       const config: JurisdictionConfig = {
         id: jurisdictionId,
         name: 'Precinct 1',
-        level: JurisdictionLevel.Precinct,
+        levelCode: JurisdictionLevel.Precinct,
       };
 
       const logger = new NodeVoteLogger(jurisdictionId, testDir);
@@ -387,7 +387,7 @@ describe('Node Persistent State', () => {
         if ((i + 1) % 10 === 0) {
           const tally: AggregatedTally = {
             jurisdictionId,
-            level: JurisdictionLevel.Precinct,
+            levelCode: JurisdictionLevel.Precinct,
             ballotSuite: BallotSuiteId.Paillier,
         tally: { sums: [BigInt(i + 1)], ballots: 1 },
             voterCount: i + 1,

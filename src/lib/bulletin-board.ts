@@ -5,13 +5,40 @@
 import type { PlatformID, IVotingAuthority } from './interfaces/platform.js';
 import { IVotingIdProvider } from './interfaces/platform.js';
 import { BulletinBoard } from './interfaces/bulletin-board.js';
-import { BulletinBoardEntry } from './interfaces/bulletin-board-entry.js';
+import { sha256 } from '@noble/hashes/sha2';
+import type {
+  BulletinBoardBinding,
+  BulletinBoardEntry,
+} from './interfaces/bulletin-board-entry.js';
 import { TallyProof } from './interfaces/tally-proof.js';
 import type { EncryptedVote } from './interfaces/encrypted-vote.js';
 import {
   copyBallotRecord as copyRecord,
   encodeBallotRecord,
 } from './suites/record-encoding.js';
+import { optionalBytes } from './contest/bytes.js';
+
+const BINDING_KEYS = [
+  'manifestDigest',
+  'eligibilityPolicyDigest',
+  'eligibilityCheckpoint',
+] as const;
+
+/** Copies the binding digests that are present (rejects non-byte values). */
+function copyBinding(
+  binding: BulletinBoardBinding | undefined,
+): BulletinBoardBinding {
+  const out: { -readonly [K in keyof BulletinBoardBinding]: Uint8Array } = {};
+  for (const key of BINDING_KEYS) {
+    const v = binding?.[key];
+    if (v === undefined) continue;
+    if (!(v instanceof Uint8Array)) {
+      throw new TypeError(`bulletin board binding ${key} must be a Uint8Array`);
+    }
+    out[key] = new Uint8Array(v);
+  }
+  return out;
+}
 
 /**
  * Append-only public bulletin board with cryptographic verification
@@ -47,8 +74,10 @@ export class PublicBulletinBoard<
     pollId: TID,
     vote: EncryptedVote,
     voterIdHash: Uint8Array,
+    binding?: BulletinBoardBinding,
   ): BulletinBoardEntry<TID> {
     const encryptedVote = copyRecord(vote);
+    const bound = copyBinding(binding);
     const timestamp = this.getMicrosecondTimestamp();
     const merkleRoot = this.computeMerkleRootInternal([...this.entries]);
 
@@ -59,6 +88,7 @@ export class PublicBulletinBoard<
       encryptedVote,
       voterIdHash,
       merkleRoot,
+      ...bound,
     });
 
     const entryHash = this.sha256(entryData);
@@ -73,6 +103,7 @@ export class PublicBulletinBoard<
       merkleRoot,
       entryHash,
       signature,
+      ...bound,
     };
 
     this.entries.push(entry);
@@ -138,6 +169,9 @@ export class PublicBulletinBoard<
       encryptedVote: entry.encryptedVote,
       voterIdHash: entry.voterIdHash,
       merkleRoot: entry.merkleRoot,
+      manifestDigest: entry.manifestDigest,
+      eligibilityPolicyDigest: entry.eligibilityPolicyDigest,
+      eligibilityCheckpoint: entry.eligibilityCheckpoint,
     });
 
     const computedHash = this.sha256(entryData);
@@ -262,7 +296,7 @@ export class PublicBulletinBoard<
     encryptedVote: EncryptedVote;
     voterIdHash: Uint8Array;
     merkleRoot: Uint8Array;
-  }): Uint8Array {
+  } & BulletinBoardBinding): Uint8Array {
     const parts: Uint8Array[] = [
       this.encodeNumber(data.sequence),
       this.encodeNumber(data.timestamp),
@@ -272,6 +306,12 @@ export class PublicBulletinBoard<
     ];
 
     parts.push(encodeBallotRecord(data.encryptedVote));
+    // Binding digests: 0x00 when absent, 0x01 || u32 length || bytes.
+    parts.push(
+      optionalBytes(data.manifestDigest),
+      optionalBytes(data.eligibilityPolicyDigest),
+      optionalBytes(data.eligibilityCheckpoint),
+    );
 
     return this.concat(parts);
   }
@@ -366,23 +406,7 @@ export class PublicBulletinBoard<
   }
 
   private sha256(data: Uint8Array): Uint8Array {
-    const encoder = new TextEncoder();
-    const hashInput = encoder.encode(this.toHex(data));
-
-    let hash = 0;
-    for (let i = 0; i < hashInput.length; i++) {
-      hash = ((hash << 5) - hash + hashInput[i]) | 0;
-    }
-
-    const result = new Uint8Array(32);
-    const view = new DataView(result.buffer);
-    view.setUint32(0, hash >>> 0, false);
-
-    for (let i = 4; i < 32; i++) {
-      result[i] = (hash * (i + 1)) & 0xff;
-    }
-
-    return result;
+    return sha256(data);
   }
 
   private encodeNumber(n: number): Uint8Array {

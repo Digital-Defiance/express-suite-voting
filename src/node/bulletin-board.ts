@@ -4,6 +4,7 @@
  */
 import { PublicBulletinBoard as CoreBulletinBoard } from '../lib/bulletin-board.js';
 import type {
+  BulletinBoardBinding,
   BulletinBoardEntry,
   EncryptedVote,
   TallyProof,
@@ -32,8 +33,11 @@ export class PublicBulletinBoard extends CoreBulletinBoard<Buffer> {
     pollId: Buffer,
     encryptedVote: EncryptedVote,
     voterIdHash: Uint8Array,
+    binding?: BulletinBoardBinding,
   ): BulletinBoardEntry<Buffer> {
-    return entryToBuffer(super.publishVote(pollId, encryptedVote, voterIdHash));
+    return entryToBuffer(
+      super.publishVote(pollId, encryptedVote, voterIdHash, binding),
+    );
   }
 
   override getEntries(pollId: Buffer): readonly BulletinBoardEntry<Buffer>[] {
